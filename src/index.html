@@ -3174,7 +3174,7 @@ function normalizeDatabase() {
                                 <span class="code">${code}</span>
                             </div>
                             <div class="info-row">
-                                <span class="amount">${amount}</span>
+                                <span class="amount">${pdfFmtAmount(amount)}</span>
                             </div>
                         </div>
                     `;
@@ -3590,7 +3590,7 @@ function calculateRowLDTD(sheetId, rowIndex) {
                             <span class="code">${code}</span>
                         </div>
                         <div class="info-row">
-                            <span class="amount">${data.m2.toFixed(3)} m²</span>
+                            <span class="amount">1 × ${+data.m2.toFixed(3)} m²</span>
                         </div>
                     </div>
                 `;
@@ -3649,7 +3649,7 @@ function calculateRowLDTD(sheetId, rowIndex) {
                             <span class="code">${code}</span>
                         </div>
                         <div class="info-row">
-                            <span class="amount">${data.m2.toFixed(3)} m²</span>
+                            <span class="amount">1 × ${+data.m2.toFixed(3)} m²</span>
                         </div>
                     </div>
                 `;
@@ -3781,317 +3781,411 @@ function calculateRowLDTD(sheetId, rowIndex) {
         return text.toString().replace(/[áčďéěíňóřšťúůýžÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ]/g, match => diacriticsMap[match] || match);
     }
 
+// ===================== PDF – rozvržení jako v Android verzi =====================
+// Velké písmo, využití celé šířky stránky (okraje 8 mm), velké QR kódy.
+const PDF_X0 = 8, PDF_X1 = 202, PDF_W = 194;
+
+function pdfAccent() {
+    return (typeof getPdfColor === 'function') ? getPdfColor() : [255, 102, 0];
+}
+
+// Číslo → "N bm", text (např. "2 ks") zůstane tak, jak je
+function pdfFmtAmount(v) {
+    const raw = String(v == null ? '' : v).trim();
+    const t = raw.replace(',', '.');
+    return /^\d*\.?\d+$/.test(t) ? `${t} bm` : raw;
+}
+
+function pdfText(doc, str, x, y, opts) {
+    doc.text(removeDiacritics(String(str == null ? '' : str)), x, y, opts);
+}
+
+// zmenší písmo, aby se text vešel do šířky
+function pdfFit(doc, text, maxW, size, minSize) {
+    let s = size;
+    doc.setFontSize(s);
+    while (s > minSize && doc.getTextWidth(removeDiacritics(text)) > maxW) {
+        s -= 0.5;
+        doc.setFontSize(s);
+    }
+    return s;
+}
+
+function pdfNow() {
+    const now = new Date();
+    const p = n => n.toString().padStart(2, '0');
+    return {
+        now,
+        dateStr: `${p(now.getDate())}.${p(now.getMonth() + 1)}.${now.getFullYear()}`,
+        timeStr: `${p(now.getHours())}:${p(now.getMinutes())}`,
+        stamp: `${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}_${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}`
+    };
+}
+
+// Hlavička stránky; vrací y, kde začíná obsah
+function pdfHeader(doc, title, t) {
+    const acc = pdfAccent();
+    addLogoToPdf(doc);
+    doc.setFont(undefined, 'bold');
+    doc.setFontSize(28);
+    doc.setTextColor(40, 40, 40);
+    pdfText(doc, 'PRŮVODKA ZBOŽÍ', 105, 26, { align: 'center' });
+
+    doc.setFontSize(17);
+    doc.setTextColor(...acc);
+    pdfText(doc, title, 105, 35, { align: 'center' });
+
+    doc.setDrawColor(...acc);
+    doc.setLineWidth(1);
+    doc.line(PDF_X0, 40, PDF_X1, 40);
+
+    doc.setFont(undefined, 'normal');
+    doc.setFontSize(13);
+    doc.setTextColor(70, 70, 70);
+    pdfText(doc, `Datum: ${t.dateStr}`, PDF_X0 + 2, 50);
+    pdfText(doc, `Čas: ${t.timeStr}`, PDF_X0 + 2, 57);
+    return 66;
+}
+
+function pdfSectionTitle(doc, y, text) {
+    doc.setFont(undefined, 'bold');
+    doc.setFontSize(15);
+    doc.setTextColor(40, 40, 40);
+    pdfText(doc, text, PDF_X0 + 2, y);
+    return y + 5;
+}
+
+// Hlavička tabulky. cols: [{ t:'Ks', t2:'(mm)', x, align }]; vrací y prvního řádku
+function pdfTableHead(doc, y, cols) {
+    const acc = pdfAccent();
+    const h = 13;
+    doc.setFillColor(...acc);
+    doc.rect(PDF_X0, y, PDF_W, h, 'F');
+    doc.setFont(undefined, 'bold');
+    doc.setFontSize(11.5);
+    doc.setTextColor(255, 255, 255);
+    cols.forEach(c => {
+        const o = { align: c.align || 'left' };
+        if (c.t2) {
+            pdfText(doc, c.t, c.x, y + 5.2, o);
+            pdfText(doc, c.t2, c.x, y + 10, o);
+        } else {
+            pdfText(doc, c.t, c.x, y + 8.2, o);
+        }
+    });
+    return y + h;
+}
+
+// Zebra pozadí + oddělovač řádku
+function pdfRowBg(doc, y, h, idx) {
+    if (idx % 2 === 1) {
+        doc.setFillColor(247, 247, 247);
+        doc.rect(PDF_X0, y, PDF_W, h, 'F');
+    }
+    doc.setDrawColor(228, 228, 228);
+    doc.setLineWidth(0.15);
+    doc.line(PDF_X0, y + h, PDF_X1, y + h);
+}
+
+// Text s max. 2 řádky (zalamuje místo oříznutí), svisle na střed řádku
+function pdfCellText(doc, str, x, y, h, maxW, size, bold) {
+    doc.setFont(undefined, bold ? 'bold' : 'normal');
+    doc.setFontSize(size);
+    const lines = doc.splitTextToSize(removeDiacritics(String(str || '')), maxW).slice(0, 2);
+    if (lines.length === 1) {
+        doc.text(lines[0], x, y + h / 2 + size * 0.14);
+    } else {
+        doc.text(lines[0], x, y + h / 2 - 1.2);
+        doc.text(lines[1], x, y + h / 2 + 3.6);
+    }
+}
+
+function pdfTotalsBar(doc, y) {
+    const acc = pdfAccent();
+    doc.setFillColor(240, 240, 240);
+    doc.rect(PDF_X0, y, PDF_W, 11, 'F');
+    doc.setDrawColor(...acc);
+    doc.setLineWidth(0.7);
+    doc.line(PDF_X0, y, PDF_X1, y);
+    doc.line(PDF_X0, y + 11, PDF_X1, y + 11);
+    doc.setFont(undefined, 'bold');
+    doc.setFontSize(13);
+    doc.setTextColor(40, 40, 40);
+    return y + 7.6;
+}
+
+function pdfNewPage(doc, t, title) {
+    doc.addPage();
+    addLogoToPdf(doc);
+    return 22;
+}
+
+// QR kódy pro pokladnu – dva vedle sebe, velké
+function pdfQrSection(doc, y, sheetId) {
+    const acc = pdfAccent();
+    const items = Array.from(document.querySelectorAll(`#cashierItems${sheetId} .cashier-item`))
+        .filter(it => it.style.display !== 'none' && it.querySelector('.qr-code canvas'));
+    if (!items.length) return y;
+
+    const BOX_W = 95, BOX_H = 47, GAP = 4, QR = 41;
+    if (y + 14 + BOX_H > 280) { y = pdfNewPage(doc) + 4; }
+
+    doc.setFillColor(...acc);
+    doc.rect(PDF_X0, y, PDF_W, 12, 'F');
+    doc.setFont(undefined, 'bold');
+    doc.setFontSize(17);
+    doc.setTextColor(255, 255, 255);
+    pdfText(doc, 'PRO POKLADNU - NASKENUJTE QR KÓDY', 105, y + 8.2, { align: 'center' });
+    y += 16;
+
+    let col = 0;
+    items.forEach(item => {
+        if (y + BOX_H > 280) { y = pdfNewPage(doc) + 2; col = 0; }
+        const bx = PDF_X0 + col * (BOX_W + GAP);
+
+        doc.setFillColor(250, 250, 250);
+        doc.setDrawColor(200, 200, 200);
+        doc.setLineWidth(0.3);
+        doc.rect(bx, y, BOX_W, BOX_H, 'FD');
+
+        const canvas = item.querySelector('.qr-code canvas');
+        doc.addImage(canvas.toDataURL('image/png'), 'PNG', bx + 3, y + (BOX_H - QR) / 2, QR, QR);
+
+        const tx = bx + QR + 7;
+        const tw = BOX_W - QR - 10;
+        const label = item.querySelector('.label').textContent;
+        const code = item.querySelector('.code').textContent;
+        const amount = item.querySelector('.amount').textContent;
+
+        doc.setFont(undefined, 'bold');
+        doc.setFontSize(11.5);
+        doc.setTextColor(40, 40, 40);
+        const lines = doc.splitTextToSize(removeDiacritics(label), tw).slice(0, 2);
+        lines.forEach((ln, i) => doc.text(ln, tx, y + 9 + i * 5));
+
+        doc.setFontSize(14);
+        doc.setTextColor(0, 0, 0);
+        pdfText(doc, `Kód: ${code}`, tx, y + 24);
+
+        doc.setFont(undefined, 'bold');
+        doc.setTextColor(200, 0, 0);
+        pdfFit(doc, amount, tw, 17, 10);
+        pdfText(doc, amount, tx, y + 37);
+
+        col++;
+        if (col === 2) { col = 0; y += BOX_H + GAP; }
+    });
+    return col === 1 ? y + BOX_H + GAP : y;
+}
+
+function pdfFooter(doc, t) {
+    const pages = doc.internal.getNumberOfPages();
+    for (let i = 1; i <= pages; i++) {
+        doc.setPage(i);
+        doc.setDrawColor(200, 200, 200);
+        doc.setLineWidth(0.3);
+        doc.line(PDF_X0, 283, PDF_X1, 283);
+        doc.setFontSize(10);
+        doc.setFont(undefined, 'normal');
+        doc.setTextColor(120, 120, 120);
+        pdfText(doc, `Vygenerováno: ${t.dateStr} v ${t.timeStr}`, PDF_X0, 289);
+        pdfText(doc, 'Podpis: ___________________________', 108, 289);
+        pdfText(doc, `Strana ${i} / ${pages}`, PDF_X1, 289, { align: 'right' });
+    }
+}
+
+// Piktogram olepení (obdélník: C nahoře, A dole, B vpravo, D vlevo)
+function pdfEdgeDiagram(doc, cx, y, rh, e) {
+    const w = 15, h = 10;
+    const x = cx - w / 2, yy = y + (rh - h) / 2;
+    doc.setFillColor(242, 242, 242);
+    doc.setDrawColor(150, 150, 150);
+    doc.setLineWidth(0.3);
+    doc.rect(x, yy, w, h, 'FD');
+    doc.setDrawColor(220, 0, 0);
+    doc.setLineWidth(1.4);
+    if (e.A) doc.line(x, yy + h, x + w, yy + h);
+    if (e.B) doc.line(x + w, yy, x + w, yy + h);
+    if (e.C) doc.line(x, yy, x + w, yy);
+    if (e.D) doc.line(x, yy, x, yy + h);
+    doc.setFontSize(6.5);
+    doc.setTextColor(100, 100, 100);
+    doc.setFont(undefined, 'bold');
+    doc.text('A', cx, yy + h + 3, { align: 'center' });
+    doc.text('B', x + w + 1.2, yy + h / 2 + 1);
+    doc.text('C', cx, yy - 1, { align: 'center' });
+    doc.text('D', x - 3, yy + h / 2 + 1);
+}
+
+// ---------- OSB / DTD (sheetId 0) a LDTD s ABS (sheetId 1) ----------
 function generatePDF(sheetId) {
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF();
     doc.setFont('helvetica');
-    addLogoToPdf(doc);
-    
-    // Získání dat
     const isLDTD = sheetId === 1;
     const title = isLDTD ? 'LDTD s ABS hranou' : 'OSB / DTD';
+    const t = pdfNow();
     const tbody = document.getElementById(`dataRows${sheetId}`);
-    
-    // === HLAVIČKA ===
-    doc.setFontSize(22);
-    doc.setFont(undefined, 'bold');
-    doc.setTextColor(40, 40, 40);
-    doc.text(removeDiacritics('PRŮVODKA ZBOŽÍ'), 105, 25, { align: 'center' });
-    
-    doc.setFontSize(14);
-    doc.setTextColor(...getPdfColor());
-    doc.text(removeDiacritics(title), 105, 33, { align: 'center' });
-    
-    // Oddělovací čára
-    doc.setDrawColor(...getPdfColor());
-    doc.setLineWidth(0.8);
-    doc.line(15, 37, 195, 37);
-    
-    // Info řádek
-    doc.setFontSize(10);
-    doc.setFont(undefined, 'normal');
-    doc.setTextColor(80, 80, 80);
-    const now = new Date();
-    const dateStr = `${now.getDate().toString().padStart(2,'0')}.${(now.getMonth()+1).toString().padStart(2,'0')}.${now.getFullYear()}`;
-    const timeStr = `${now.getHours().toString().padStart(2,'0')}:${now.getMinutes().toString().padStart(2,'0')}`;
-    doc.text(removeDiacritics(`Datum: ${dateStr}`), 15, 45);
-    doc.text(removeDiacritics(`Čas: ${timeStr}`), 15, 51);
-    
 
-    
-    // Piktogram rozměrů
-    doc.setDrawColor(100, 100, 100);
-    doc.setLineWidth(0.5);
-    doc.setFillColor(245, 245, 245);
-    doc.rect(145, 42, 35, 24, 'FD');
-    
-    doc.setFontSize(9);
-    doc.setTextColor(60, 60, 60);
-    doc.setFont(undefined, 'bold');
-    doc.text(removeDiacritics('A (Délka)'), 162.5, 54, { align: 'center' });
-    doc.text(removeDiacritics('B'), 183, 54);
-    doc.text(removeDiacritics('(Šířka)'), 183, 58);
-    
-    // Šipky
-    doc.setDrawColor(...getPdfColor());
-    doc.setLineWidth(0.4);
-    doc.line(147, 60, 178, 60); // Šířka
-    doc.line(147, 60, 149, 59);
-    doc.line(147, 60, 149, 61);
-    doc.line(178, 60, 176, 59);
-    doc.line(178, 60, 176, 61);
-    
-    doc.line(181, 44, 181, 64); // Délka
-    doc.line(181, 44, 180, 46);
-    doc.line(181, 44, 182, 46);
-    doc.line(181, 64, 180, 62);
-    doc.line(181, 64, 182, 62);
-    
-    let yPos = 76;
-    
-    // === TABULKA ===
-    doc.setFontSize(12);
-    doc.setFont(undefined, 'bold');
-    doc.setTextColor(40, 40, 40);
-    doc.text(removeDiacritics('Objednané položky:'), 15, yPos);
-    yPos += 8;
-    
-    // Hlavička tabulky
-    doc.setFillColor(...getPdfColor());
-    doc.rect(15, yPos - 6, 180, 8, 'F');
-    
-    doc.setFontSize(9);
-    doc.setFont(undefined, 'bold');
-    doc.setTextColor(255, 255, 255);
-    doc.text(removeDiacritics('Ks'), 18, yPos);
-    doc.text(removeDiacritics('Materiál'), 30, yPos);
-    doc.text(removeDiacritics('Délka'), 92, yPos);
-    doc.text(removeDiacritics('(mm)'), 92, yPos + 3);
-    doc.text(removeDiacritics('Šířka'), 110, yPos);
-    doc.text(removeDiacritics('(mm)'), 110, yPos + 3);
-    doc.text(removeDiacritics('m²'), 130, yPos + 1.5);
-    
-    if (isLDTD) {
-        doc.text(removeDiacritics('ABS Hrana'), 145, yPos + 1.5);
-        doc.text(removeDiacritics('Olepení'), 172, yPos + 1.5);
-        doc.text(removeDiacritics('BM'), 192, yPos + 1.5);
-    }
-    
-    yPos += 4;
-    doc.setDrawColor(200, 200, 200);
-    doc.setLineWidth(0.2);
-    doc.line(15, yPos, 195, yPos);
-    yPos += 6;
-    
-    // Data tabulky
-    doc.setTextColor(40, 40, 40);
-    doc.setFont(undefined, 'normal');
-    doc.setFontSize(9);
-    
-    let rowCount = 0;
+    const cols = isLDTD ? [
+        { t: 'Ks', x: 11 }, { t: 'Materiál', x: 21 },
+        { t: 'Délka', t2: '(mm)', x: 84, align: 'center' },
+        { t: 'Šířka', t2: '(mm)', x: 102, align: 'center' },
+        { t: 'm²', x: 119, align: 'center' },
+        { t: 'ABS Hrana', x: 129 },
+        { t: 'Olepení', x: 177.5, align: 'center' },
+        { t: 'BM', x: 200, align: 'right' }
+    ] : [
+        { t: 'Ks', x: 11 }, { t: 'Materiál', x: 24 },
+        { t: 'Délka', t2: '(mm)', x: 128, align: 'center' },
+        { t: 'Šířka', t2: '(mm)', x: 154, align: 'center' },
+        { t: 'm²', x: 182, align: 'center' }
+    ];
+
+    let y = pdfHeader(doc, title, t);
+    y = pdfSectionTitle(doc, y, 'Objednané položky:');
+    y = pdfTableHead(doc, y, cols);
+
+    const rh = isLDTD ? 16 : 12;
+    let idx = 0;
     if (tbody) {
-        Array.from(tbody.children).forEach((row) => {
+        Array.from(tbody.children).forEach(row => {
             const matInput = row.querySelector('input[type="text"][id^="mat"]');
             const inputs = row.querySelectorAll('input[type="number"]');
             const ks = parseFloat(inputs[0]?.value) || 0;
-            
-            if (ks > 0) {
-                const sirka = inputs[1]?.value || '';
-                const delka = inputs[2]?.value || '';
-                const m2 = inputs[3]?.value || '';
-                const material = matInput ? matInput.value : '';
-                
-                // Střídání barvy řádků
-                if (rowCount % 2 === 0) {
-                    doc.setFillColor(250, 250, 250);
-                    doc.rect(15, yPos - 5, 180, 7, 'F');
-                }
-                
-                doc.text(removeDiacritics(ks.toString()), 18, yPos);
-                doc.text(removeDiacritics(material.substring(0, 28)), 30, yPos);
-                doc.text(removeDiacritics(sirka), 94, yPos);
-                doc.text(removeDiacritics(delka), 112, yPos);
-                doc.text(removeDiacritics(m2), 130, yPos);
-                
-                if (isLDTD) {
-                    const edgeInput = row.querySelector('input[type="text"][id^="edge"]');
-                    const bm = inputs[4].value || '';
-                    const edge = edgeInput ? edgeInput.value : '';
-                    doc.text(removeDiacritics(edge.substring(0, 14)), 145, yPos);
-                    doc.text(removeDiacritics(bm), 192, yPos);
-                    
-                    // Piktogram olepení
-                    const checkboxes = row.querySelectorAll('input[type="checkbox"]');
-                    const edges = {
-                        A: checkboxes[0]?.checked,
-                        B: checkboxes[1]?.checked,
-                        C: checkboxes[2]?.checked,
-                        D: checkboxes[3]?.checked
-                    };
-                    
-                    const rectX = 170;
-                    const rectY = yPos - 4.5;
-                    const rectW = 16;
-                    const rectH = 10;
-                    
-                    doc.setFillColor(245, 245, 245);
-                    doc.setDrawColor(150, 150, 150);
-                    doc.setLineWidth(0.3);
-                    doc.rect(rectX, rectY, rectW, rectH, 'FD');
-                    
-                    doc.setDrawColor(220, 0, 0);
-                    doc.setLineWidth(1.5);
-                    if (edges.A) doc.line(rectX, rectY + rectH, rectX + rectW, rectY + rectH);
-                    if (edges.B) doc.line(rectX + rectW, rectY, rectX + rectW, rectY + rectH);
-                    if (edges.C) doc.line(rectX, rectY, rectX + rectW, rectY);
-                    if (edges.D) doc.line(rectX, rectY, rectX, rectY + rectH);
-                    
-                    doc.setFontSize(6);
-                    doc.setTextColor(100, 100, 100);
-                    doc.setFont(undefined, 'bold');
-                    doc.text(removeDiacritics('A'), rectX + rectW/2, rectY + rectH + 2.5, { align: 'center' });
-                    doc.text(removeDiacritics('B'), rectX + rectW + 1.5, rectY + rectH/2 + 1);
-                    doc.text(removeDiacritics('C'), rectX + rectW/2, rectY - 1, { align: 'center' });
-                    doc.text(removeDiacritics('D'), rectX - 1.5, rectY + rectH/2 + 1);
-                    
-                    doc.setTextColor(40, 40, 40);
-                    doc.setFont(undefined, 'normal');
-                    doc.setFontSize(9);
-                }
-                
-                doc.setDrawColor(230, 230, 230);
-                doc.setLineWidth(0.1);
-                doc.line(15, yPos + 2, 195, yPos + 2);
-                
-                yPos += isLDTD ? 14 : 7;
-                rowCount++;
-                
-                if (yPos > 250) {
-                    doc.addPage();
-                    addLogoToPdf(doc);
-                    yPos = 20;
-                    rowCount = 0;
-                }
+            if (ks <= 0) return;
+
+            if (y + rh > 262) {
+                y = pdfNewPage(doc) ;
+                y = pdfTableHead(doc, y, cols);
+                idx = 0;
             }
+            const d1 = inputs[1]?.value || '';
+            const d2 = inputs[2]?.value || '';
+            const m2 = inputs[3]?.value || '';
+            const material = matInput ? matInput.value : '';
+
+            pdfRowBg(doc, y, rh, idx);
+            doc.setTextColor(40, 40, 40);
+            doc.setFont(undefined, 'bold'); doc.setFontSize(12.5);
+            pdfText(doc, ks.toString(), 11, y + rh / 2 + 1.8);
+
+            if (isLDTD) {
+                pdfCellText(doc, material, 21, y, rh, 58, 11.5, true);
+                doc.setFont(undefined, 'normal'); doc.setFontSize(12);
+                pdfText(doc, d1, 84, y + rh / 2 + 1.8, { align: 'center' });
+                pdfText(doc, d2, 102, y + rh / 2 + 1.8, { align: 'center' });
+                pdfText(doc, m2, 119, y + rh / 2 + 1.8, { align: 'center' });
+                const edgeInput = row.querySelector('input[type="text"][id^="edge"]');
+                pdfCellText(doc, edgeInput ? edgeInput.value : '', 129, y, rh, 37, 10.5, false);
+                const cb = row.querySelectorAll('input[type="checkbox"]');
+                pdfEdgeDiagram(doc, 177.5, y, rh, { A: cb[0]?.checked, B: cb[1]?.checked, C: cb[2]?.checked, D: cb[3]?.checked });
+                doc.setTextColor(40, 40, 40);
+                doc.setFont(undefined, 'normal'); doc.setFontSize(12);
+                pdfText(doc, inputs[4]?.value || '', 200, y + rh / 2 + 1.8, { align: 'right' });
+            } else {
+                pdfCellText(doc, material, 24, y, rh, 98, 12.5, true);
+                doc.setFont(undefined, 'normal'); doc.setFontSize(12.5);
+                pdfText(doc, d1, 128, y + rh / 2 + 1.8, { align: 'center' });
+                pdfText(doc, d2, 154, y + rh / 2 + 1.8, { align: 'center' });
+                pdfText(doc, m2, 182, y + rh / 2 + 1.8, { align: 'center' });
+            }
+            y += rh;
+            idx++;
         });
     }
-    
-    // Celkové součty
-    yPos += 3;
-    doc.setFillColor(240, 240, 240);
-    doc.rect(15, yPos - 5, 180, 8, 'F');
-    doc.setDrawColor(...getPdfColor());
-    doc.setLineWidth(0.5);
-    doc.line(15, yPos - 5, 195, yPos - 5);
-    doc.line(15, yPos + 3, 195, yPos + 3);
-    
-    doc.setFont(undefined, 'bold');
-    doc.setFontSize(10);
+
+    // Součty
+    y += 4;
+    if (y + 12 > 270) { y = pdfNewPage(doc); }
+    const ty = pdfTotalsBar(doc, y);
     const totalKs = document.getElementById(`totalKs${sheetId}`).textContent || '0';
     const totalM2 = document.getElementById(`totalM2${sheetId}`).textContent || '0';
-    doc.text(removeDiacritics('CELKEM:'), 18, yPos);
-    doc.text(removeDiacritics(totalKs + ' ks'), 60, yPos);
-    doc.text(removeDiacritics(totalM2 + ' m²'), 130, yPos);
-    
+    pdfText(doc, 'CELKEM:', 11, ty);
+    pdfText(doc, totalKs + ' ks', 50, ty);
+    pdfText(doc, totalM2 + ' m²', isLDTD ? 119 : 182, ty, { align: 'center' });
     if (isLDTD) {
         const totalBM = document.getElementById(`totalBM${sheetId}`).textContent || '0';
-        doc.text(removeDiacritics(totalBM + ' bm'), 192, yPos);
+        pdfText(doc, totalBM + ' bm', 200, ty, { align: 'right' });
     }
-    
-    yPos += 15;
-    
-    // === QR KÓDY ===
-    if (yPos > 220) {
-        doc.addPage();
-        addLogoToPdf(doc);
-        yPos = 30;
-    }
-    
-    doc.setFillColor(...getPdfColor());
-    doc.rect(15, yPos - 8, 180, 10, 'F');
-    doc.setFontSize(14);
-    doc.setFont(undefined, 'bold');
-    doc.setTextColor(255, 255, 255);
-    doc.text(removeDiacritics('PRO POKLADNU - NASKENUJTE QR KÓDY'), 105, yPos - 2, { align: 'center' });
-    yPos += 8;
-    
-    const cashierItems = document.querySelectorAll(`#cashierItems${sheetId} .cashier-item`);
-    let qrXPos = 20;
-    let qrYPos = yPos;
-    let qrCount = 0;
-    
-    cashierItems.forEach((item) => {
-        if (item.style.display === 'none') return;
-        
-        const qrCanvas = item.querySelector('.qr-code canvas');
-        const label = item.querySelector('.label').textContent;
-        const code = item.querySelector('.code').textContent;
-        const amount = item.querySelector('.amount').textContent;
-        
-        if (qrCanvas) {
-            // Box kolem QR
-            doc.setFillColor(250, 250, 250);
-            doc.setDrawColor(200, 200, 200);
-            doc.setLineWidth(0.3);
-            doc.rect(qrXPos - 2, qrYPos - 2, 75, 32, 'FD');
-            
-            const qrDataUrl = qrCanvas.toDataURL('image/png');
-            doc.addImage(qrDataUrl, 'PNG', qrXPos, qrYPos, 28, 28);
-            
-            doc.setFontSize(9);
-            doc.setFont(undefined, 'bold');
-            doc.setTextColor(40, 40, 40);
-            doc.text(removeDiacritics(label.substring(0, 20)), qrXPos + 31, qrYPos + 6);
-            doc.setFontSize(8);
-            doc.setFont(undefined, 'normal');
-            doc.setTextColor(100, 100, 100);
-            doc.text(removeDiacritics(`Kód: ${code}`), qrXPos + 31, qrYPos + 12);
-            doc.setFontSize(11);
-            doc.setFont(undefined, 'bold');
-            doc.setTextColor(200, 0, 0);
-            doc.text(removeDiacritics(amount), qrXPos + 31, qrYPos + 22);
-            
-            qrCount++;
-            
-            if (qrCount % 2 === 0) {
-                qrXPos = 20;
-                qrYPos += 38;
-                
-                if (qrYPos > 240) {
-                    doc.addPage();
-                    addLogoToPdf(doc);
-                    qrYPos = 30;
-                }
-            } else {
-                qrXPos = 108;
-            }
-        }
-    });
-    
-    // === FOOTER ===
-    const pageCount = doc.internal.getNumberOfPages();
-    for (let i = 1; i <= pageCount; i++) {
-        doc.setPage(i);
-        doc.setDrawColor(200, 200, 200);
-        doc.setLineWidth(0.3);
-        doc.line(15, 282, 195, 282);
-        
-        doc.setFontSize(9);
-        doc.setFont(undefined, 'normal');
-        doc.setTextColor(120, 120, 120);
-        doc.text(removeDiacritics(`Vygenerováno: ${dateStr} v ${timeStr}`), 15, 287);
-        doc.text(removeDiacritics(`Podpis: ___________________________`), 110, 287);
-        doc.text(removeDiacritics(`Strana ${i} / ${pageCount}`), 195, 287, { align: 'right' });
-    }
-    
-    // Uložení
-    const sheetName = isLDTD ? 'LDTD_s_ABS' : 'OSB_DTD';
-    const fileName = `Pruvodka_${sheetName}_${now.getFullYear()}${(now.getMonth()+1).toString().padStart(2,'0')}${now.getDate().toString().padStart(2,'0')}_${now.getHours().toString().padStart(2,'0')}${now.getMinutes().toString().padStart(2,'0')}${now.getSeconds().toString().padStart(2,'0')}.pdf`;
-    
-    savePdfElectron(doc, fileName);
+    y += 20;
+
+    y = pdfQrSection(doc, y, sheetId);
+    pdfFooter(doc, t);
+    savePdfElectron(doc, `Pruvodka_${isLDTD ? 'LDTD_s_ABS' : 'OSB_DTD'}_${t.stamp}.pdf`);
 }
 
-        
+// ---------- Společné pro list s produkty (2) a celé kusy (3) ----------
+function pdfProductSheet(sheetId, title, fileBase, amountHead, fmt) {
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF();
+    doc.setFont('helvetica');
+    const t = pdfNow();
+    const tbody = document.getElementById(`productRows${sheetId}`);
+    const cols = [
+        { t: 'Výrobek', x: 11 },
+        { t: amountHead, x: 138, align: 'center' },
+        { t: 'Poznámka', x: 158 }
+    ];
+
+    let y = pdfHeader(doc, title, t);
+    y = pdfSectionTitle(doc, y, 'Objednané položky:');
+    y = pdfTableHead(doc, y, cols);
+
+    const rh = 12;
+    let idx = 0;
+    if (tbody) {
+        Array.from(tbody.children).forEach(row => {
+            const prodInput = row.querySelector('input[type="text"][id^="prod"]');
+            const amountInput = row.querySelector('input[id^="amount"]');
+            const noteInput = row.querySelector('textarea');
+            const product = prodInput ? prodInput.value : '';
+            const amount = amountInput ? amountInput.value : '';
+            const note = noteInput ? noteInput.value : '';
+            if (!product || !amount) return;
+
+            if (y + rh > 262) {
+                y = pdfNewPage(doc);
+                y = pdfTableHead(doc, y, cols);
+                idx = 0;
+            }
+            pdfRowBg(doc, y, rh, idx);
+            doc.setTextColor(40, 40, 40);
+            pdfCellText(doc, product, 11, y, rh, 112, 12.5, true);
+            doc.setFont(undefined, 'bold'); doc.setFontSize(13);
+            pdfText(doc, fmt(amount), 138, y + rh / 2 + 1.8, { align: 'center' });
+            doc.setFont(undefined, 'normal');
+            pdfCellText(doc, note, 158, y, rh, 43, 11, false);
+            y += rh;
+            idx++;
+        });
+    }
+
+    y += 8;
+    y = pdfQrSection(doc, y, sheetId);
+    pdfFooter(doc, t);
+    savePdfElectron(doc, `${fileBase}_${t.stamp}.pdf`);
+}
+
+// ---------- Parapety, pracovní desky, zástěny, lišty ----------
+function generatePDFProducts(sheetId) {
+    updateCashierProducts(sheetId);
+    setTimeout(() => {
+        pdfProductSheet(sheetId, 'Parapety, Pracovní desky, Zástěny, Lišty',
+            'Pruvodka_Pracovni_desky', 'Délka v bm / ks', pdfFmtAmount);
+    }, 1000);
+}
+
+// ---------- Celé kusy ----------
+function generatePDFWhole(sheetId) {
+    updateCashierWhole(sheetId);
+    setTimeout(() => {
+        pdfProductSheet(sheetId, 'Celé plotny OSB, DTD, LDTD',
+            'Pruvodka_Cele_plotny', 'Počet kusů', v => `${String(v).trim()} ks`);
+    }, 1000);
+}
+
+
 function addLogoToPdf(doc) {
   const logoUri = (window._appConfig && window._appConfig.logoDataUri) || null;
   if (!logoUri) return;
@@ -4108,393 +4202,7 @@ function addLogoToPdf(doc) {
   }
 }
 
-function generatePDFProducts(sheetId) {
-    // Nejdřív aktualizovat QR kódy
-    updateCashierProducts(sheetId);
-    
-    setTimeout(() => {
-        const { jsPDF } = window.jspdf;
-        const doc = new jsPDF();
-        doc.setFont('helvetica');
-        addLogoToPdf(doc);
-        
-        const tbody = document.getElementById(`productRows${sheetId}`);
-        
-        // === HLAVIČKA ===
-        doc.setFontSize(22);
-        doc.setFont(undefined, 'bold');
-        doc.setTextColor(40, 40, 40);
-        doc.text(removeDiacritics('PRŮVODKA ZBOŽÍ'), 105, 25, { align: 'center' });
-        
-        doc.setFontSize(14);
-        doc.setTextColor(...getPdfColor());
-        doc.text(removeDiacritics('Parapety, Pracovní desky, Zástěny, Lišty'), 105, 33, { align: 'center' });
-        
-        doc.setDrawColor(...getPdfColor());
-        doc.setLineWidth(0.8);
-        doc.line(15, 37, 195, 37);
-        
-        const now = new Date();
-        const dateStr = `${now.getDate().toString().padStart(2,'0')}.${(now.getMonth()+1).toString().padStart(2,'0')}.${now.getFullYear()}`;
-        const timeStr = `${now.getHours().toString().padStart(2,'0')}:${now.getMinutes().toString().padStart(2,'0')}`;
-        
-        doc.setFontSize(10);
-        doc.setFont(undefined, 'normal');
-        doc.setTextColor(80, 80, 80);
-        doc.text(removeDiacritics(`Datum: ${dateStr}`), 15, 48);
-        doc.text(removeDiacritics(`Čas: ${timeStr}`), 15, 54);
-        
-        let yPos = 68;
-        
-        // === TABULKA ===
-        doc.setFontSize(12);
-        doc.setFont(undefined, 'bold');
-        doc.setTextColor(40, 40, 40);
-        doc.text(removeDiacritics('Objednané položky:'), 15, yPos);
-        yPos += 8;
-        
-        // Hlavička
-        doc.setFillColor(...getPdfColor());
-        doc.rect(15, yPos - 6, 180, 8, 'F');
-        
-        doc.setFontSize(10);
-        doc.setFont(undefined, 'bold');
-        doc.setTextColor(255, 255, 255);
-        doc.text(removeDiacritics('Výrobek'), 18, yPos);
-        doc.text(removeDiacritics('Délka/ks'), 115, yPos);
-        doc.text(removeDiacritics('Poznámka'), 150, yPos);
-        
-        yPos += 4;
-        doc.setDrawColor(200, 200, 200);
-        doc.setLineWidth(0.2);
-        doc.line(15, yPos, 195, yPos);
-        yPos += 6;
-        
-        // Data
-        doc.setTextColor(40, 40, 40);
-        doc.setFont(undefined, 'normal');
-        doc.setFontSize(9);
-        
-        let rowCount = 0;
-        if (tbody) {
-            Array.from(tbody.children).forEach((row) => {
-                const prodInput = row.querySelector('input[type="text"][id^="prod"]');
-                const amountInput = row.querySelector('input[id^="amount"]');
-                const noteInput = row.querySelector('textarea');
-                
-                const product = prodInput ? prodInput.value : '';
-                const amount = amountInput ? amountInput.value : '';
-                const note = noteInput ? noteInput.value : '';
-                
-                if (product && amount) {
-                    if (rowCount % 2 === 0) {
-                        doc.setFillColor(250, 250, 250);
-                        doc.rect(15, yPos - 5, 180, 7, 'F');
-                    }
-                    
-                    doc.text(removeDiacritics(product.substring(0, 45)), 18, yPos);
-                    doc.text(removeDiacritics(amount), 115, yPos);
-                    if (note) {
-                        doc.text(removeDiacritics(note.substring(0, 30)), 150, yPos);
-                    }
-                    
-                    doc.setDrawColor(230, 230, 230);
-                    doc.setLineWidth(0.1);
-                    doc.line(15, yPos + 2, 195, yPos + 2);
-                    
-                    yPos += 7;
-                    rowCount++;
-                    
-                    if (yPos > 260) {
-                        doc.addPage();
-                        addLogoToPdf(doc);
-                        yPos = 30;
-                        rowCount = 0;
-                    }
-                }
-            });
-        }
-        
-        // === QR KÓDY ===
-        yPos += 15;
-        if (yPos > 220) {
-            doc.addPage();
-            addLogoToPdf(doc);
-            yPos = 30;
-        }
-        
-        doc.setFillColor(...getPdfColor());
-        doc.rect(15, yPos - 8, 180, 10, 'F');
-        doc.setFontSize(14);
-        doc.setFont(undefined, 'bold');
-        doc.setTextColor(255, 255, 255);
-        doc.text(removeDiacritics('PRO POKLADNU - NASKENUJTE QR KÓDY'), 105, yPos - 2, { align: 'center' });
-        yPos += 8;
-        
-        const cashierItems = document.querySelectorAll(`#cashierItems${sheetId} .cashier-item`);
-        let qrXPos = 20;
-        let qrYPos = yPos;
-        let qrCount = 0;
-        
-        cashierItems.forEach((item) => {
-            const qrCanvas = item.querySelector('.qr-code canvas');
-            const label = item.querySelector('.label').textContent;
-            const code = item.querySelector('.code').textContent;
-            const amount = item.querySelector('.amount').textContent;
-            
-            if (qrCanvas) {
-                doc.setFillColor(250, 250, 250);
-                doc.setDrawColor(200, 200, 200);
-                doc.setLineWidth(0.3);
-                doc.rect(qrXPos - 2, qrYPos - 2, 75, 32, 'FD');
-                
-                const qrDataUrl = qrCanvas.toDataURL('image/png');
-                doc.addImage(qrDataUrl, 'PNG', qrXPos, qrYPos, 28, 28);
-                
-                doc.setFontSize(9);
-                doc.setFont(undefined, 'bold');
-                doc.setTextColor(40, 40, 40);
-                doc.text(removeDiacritics(label.substring(0, 20)), qrXPos + 31, qrYPos + 6);
-                doc.setFontSize(8);
-                doc.setFont(undefined, 'normal');
-                doc.setTextColor(100, 100, 100);
-                doc.text(removeDiacritics(`Kód: ${code}`), qrXPos + 31, qrYPos + 12);
-                doc.setFontSize(11);
-                doc.setFont(undefined, 'bold');
-                doc.setTextColor(200, 0, 0);
-                doc.text(removeDiacritics(amount), qrXPos + 31, qrYPos + 22);
-                
-                qrCount++;
-                
-                if (qrCount % 2 === 0) {
-                    qrXPos = 20;
-                    qrYPos += 38;
-                    if (qrYPos > 240) {
-                        doc.addPage();
-                        addLogoToPdf(doc);
-                        qrYPos = 30;
-                    }
-                } else {
-                    qrXPos = 108;
-                }
-            }
-        });
-        
-        // === FOOTER ===
-        const pageCount = doc.internal.getNumberOfPages();
-        for (let i = 1; i <= pageCount; i++) {
-            doc.setPage(i);
-            doc.setDrawColor(200, 200, 200);
-            doc.setLineWidth(0.3);
-            doc.line(15, 282, 195, 282);
-            
-            doc.setFontSize(9);
-            doc.setFont(undefined, 'normal');
-            doc.setTextColor(120, 120, 120);
-            doc.text(removeDiacritics(`Vygenerováno: ${dateStr} v ${timeStr}`), 15, 287);
-            doc.text(removeDiacritics(`Podpis: ___________________________`), 110, 287);
-            doc.text(removeDiacritics(`Strana ${i} / ${pageCount}`), 195, 287, { align: 'right' });
-        }
-        
-        const fileName = `Pruvodka_Pracovni_desky_${now.getFullYear()}${(now.getMonth()+1).toString().padStart(2,'0')}${now.getDate().toString().padStart(2,'0')}_${now.getHours().toString().padStart(2,'0')}${now.getMinutes().toString().padStart(2,'0')}${now.getSeconds().toString().padStart(2,'0')}.pdf`;
-        
-        savePdfElectron(doc, fileName);
-    }, 1000);
-}
 
-function generatePDFWhole(sheetId) {
-    // Nejdřív aktualizovat QR kódy
-    updateCashierWhole(sheetId);
-    
-    setTimeout(() => {
-        const { jsPDF } = window.jspdf;
-        const doc = new jsPDF();
-        doc.setFont('helvetica');
-        addLogoToPdf(doc);
-        
-        const tbody = document.getElementById(`productRows${sheetId}`);
-        
-        // === HLAVIČKA ===
-        doc.setFontSize(22);
-        doc.setFont(undefined, 'bold');
-        doc.setTextColor(40, 40, 40);
-        doc.text(removeDiacritics('PRŮVODKA ZBOŽÍ'), 105, 25, { align: 'center' });
-        
-        doc.setFontSize(14);
-        doc.setTextColor(...getPdfColor());
-        doc.text(removeDiacritics('Celé plotny OSB, DTD, LDTD'), 105, 33, { align: 'center' });
-        
-        doc.setDrawColor(...getPdfColor());
-        doc.setLineWidth(0.8);
-        doc.line(15, 37, 195, 37);
-        
-        const now = new Date();
-        const dateStr = `${now.getDate().toString().padStart(2,'0')}.${(now.getMonth()+1).toString().padStart(2,'0')}.${now.getFullYear()}`;
-        const timeStr = `${now.getHours().toString().padStart(2,'0')}:${now.getMinutes().toString().padStart(2,'0')}`;
-        
-        doc.setFontSize(10);
-        doc.setFont(undefined, 'normal');
-        doc.setTextColor(80, 80, 80);
-        doc.text(removeDiacritics(`Datum: ${dateStr}`), 15, 48);
-        doc.text(removeDiacritics(`Čas: ${timeStr}`), 15, 54);
-        
-        let yPos = 68;
-        
-        // === TABULKA ===
-        doc.setFontSize(12);
-        doc.setFont(undefined, 'bold');
-        doc.setTextColor(40, 40, 40);
-        doc.text(removeDiacritics('Objednané položky:'), 15, yPos);
-        yPos += 8;
-        
-        // Hlavička
-        doc.setFillColor(...getPdfColor());
-        doc.rect(15, yPos - 6, 180, 8, 'F');
-        
-        doc.setFontSize(10);
-        doc.setFont(undefined, 'bold');
-        doc.setTextColor(255, 255, 255);
-        doc.text(removeDiacritics('Výrobek'), 18, yPos);
-        doc.text(removeDiacritics('Počet kusů'), 125, yPos);
-        doc.text(removeDiacritics('Poznámka'), 160, yPos);
-        
-        yPos += 4;
-        doc.setDrawColor(200, 200, 200);
-        doc.setLineWidth(0.2);
-        doc.line(15, yPos, 195, yPos);
-        yPos += 6;
-        
-        // Data
-        doc.setTextColor(40, 40, 40);
-        doc.setFont(undefined, 'normal');
-        doc.setFontSize(9);
-        
-        let rowCount = 0;
-        if (tbody) {
-            Array.from(tbody.children).forEach((row) => {
-                const prodInput = row.querySelector('input[type="text"][id^="prod"]');
-                const amountInput = row.querySelector('input[id^="amount"]');
-                const noteInput = row.querySelector('textarea');
-                
-                const product = prodInput ? prodInput.value : '';
-                const amount = amountInput ? amountInput.value : '';
-                const note = noteInput ? noteInput.value : '';
-                
-                if (product && amount) {
-                    if (rowCount % 2 === 0) {
-                        doc.setFillColor(250, 250, 250);
-                        doc.rect(15, yPos - 5, 180, 7, 'F');
-                    }
-                    
-                    doc.text(removeDiacritics(product.substring(0, 50)), 18, yPos);
-                    doc.text(removeDiacritics(amount), 125, yPos);
-                    if (note) {
-                        doc.text(removeDiacritics(note.substring(0, 25)), 160, yPos);
-                    }
-                    
-                    doc.setDrawColor(230, 230, 230);
-                    doc.setLineWidth(0.1);
-                    doc.line(15, yPos + 2, 195, yPos + 2);
-                    
-                    yPos += 7;
-                    rowCount++;
-                    
-                    if (yPos > 260) {
-                        doc.addPage();
-                        addLogoToPdf(doc);
-                        yPos = 30;
-                        rowCount = 0;
-                    }
-                }
-            });
-        }
-        
-        // === QR KÓDY ===
-        yPos += 15;
-        if (yPos > 220) {
-            doc.addPage();
-            addLogoToPdf(doc);
-            yPos = 30;
-        }
-        
-        doc.setFillColor(...getPdfColor());
-        doc.rect(15, yPos - 8, 180, 10, 'F');
-        doc.setFontSize(14);
-        doc.setFont(undefined, 'bold');
-        doc.setTextColor(255, 255, 255);
-        doc.text(removeDiacritics('PRO POKLADNU - NASKENUJTE QR KÓDY'), 105, yPos - 2, { align: 'center' });
-        yPos += 8;
-        
-        const cashierItems = document.querySelectorAll(`#cashierItems${sheetId} .cashier-item`);
-        let qrXPos = 20;
-        let qrYPos = yPos;
-        let qrCount = 0;
-        
-        cashierItems.forEach((item) => {
-            const qrCanvas = item.querySelector('.qr-code canvas');
-            const label = item.querySelector('.label').textContent;
-            const code = item.querySelector('.code').textContent;
-            const amount = item.querySelector('.amount').textContent;
-            
-            if (qrCanvas) {
-                doc.setFillColor(250, 250, 250);
-                doc.setDrawColor(200, 200, 200);
-                doc.setLineWidth(0.3);
-                doc.rect(qrXPos - 2, qrYPos - 2, 75, 32, 'FD');
-                
-                const qrDataUrl = qrCanvas.toDataURL('image/png');
-                doc.addImage(qrDataUrl, 'PNG', qrXPos, qrYPos, 28, 28);
-                
-                doc.setFontSize(9);
-                doc.setFont(undefined, 'bold');
-                doc.setTextColor(40, 40, 40);
-                doc.text(removeDiacritics(label.substring(0, 20)), qrXPos + 31, qrYPos + 6);
-                doc.setFontSize(8);
-                doc.setFont(undefined, 'normal');
-                doc.setTextColor(100, 100, 100);
-                doc.text(removeDiacritics(`Kód: ${code}`), qrXPos + 31, qrYPos + 12);
-                doc.setFontSize(11);
-                doc.setFont(undefined, 'bold');
-                doc.setTextColor(200, 0, 0);
-                doc.text(removeDiacritics(amount), qrXPos + 31, qrYPos + 22);
-                
-                qrCount++;
-                
-                if (qrCount % 2 === 0) {
-                    qrXPos = 20;
-                    qrYPos += 38;
-                    if (qrYPos > 240) {
-                        doc.addPage();
-                        addLogoToPdf(doc);
-                        qrYPos = 30;
-                    }
-                } else {
-                    qrXPos = 108;
-                }
-            }
-        });
-        
-        // === FOOTER ===
-        const pageCount = doc.internal.getNumberOfPages();
-        for (let i = 1; i <= pageCount; i++) {
-            doc.setPage(i);
-            doc.setDrawColor(200, 200, 200);
-            doc.setLineWidth(0.3);
-            doc.line(15, 282, 195, 282);
-            
-            doc.setFontSize(9);
-            doc.setFont(undefined, 'normal');
-            doc.setTextColor(120, 120, 120);
-            doc.text(removeDiacritics(`Vygenerováno: ${dateStr} v ${timeStr}`), 15, 287);
-            doc.text(removeDiacritics(`Podpis: ___________________________`), 110, 287);
-            doc.text(removeDiacritics(`Strana ${i} / ${pageCount}`), 195, 287, { align: 'right' });
-        }
-        
-        const fileName = `Pruvodka_Cele_plotny_${now.getFullYear()}${(now.getMonth()+1).toString().padStart(2,'0')}${now.getDate().toString().padStart(2,'0')}_${now.getHours().toString().padStart(2,'0')}${now.getMinutes().toString().padStart(2,'0')}${now.getSeconds().toString().padStart(2,'0')}.pdf`;
-        
-        savePdfElectron(doc, fileName);
-    }, 1000);
-}
         function reloadSheet(sheetId) {
             if (!confirm('Vymazat všechna data na tomto listu?')) return;
 
