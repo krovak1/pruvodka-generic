@@ -1,0 +1,185 @@
+const { app, BrowserWindow, ipcMain, dialog, Menu } = require('electron');
+const path = require('path');
+const fs = require('fs');
+
+// Složka vedle EXE / vedle main.js při vývoji
+function getAppDir() {
+  if (app.isPackaged) {
+    return path.dirname(process.env.PORTABLE_EXECUTABLE_FILE || process.execPath);
+  }
+  return __dirname;
+}
+
+function getDbPath() {
+  return path.join(getAppDir(), 'data', 'database.json');
+}
+
+function getConfigPath() {
+  return path.join(getAppDir(), 'config.json');
+}
+
+function loadConfig() {
+  const configPath = getConfigPath();
+  const defaults = {
+    companyName: 'Průvodka zboží',
+    primaryColor: '#2563eb',
+    logoPath: null,
+    windowTitle: 'Průvodka zboží'
+  };
+  try {
+    if (fs.existsSync(configPath)) {
+      const raw = fs.readFileSync(configPath, 'utf-8');
+      return { ...defaults, ...JSON.parse(raw) };
+    }
+  } catch (e) {
+    console.error('Chyba čtení config.json:', e.message);
+  }
+  return defaults;
+}
+
+function getLogoDataUri(config) {
+  if (!config.logoPath) return null;
+  try {
+    const logoDir = app.isPackaged
+      ? path.dirname(process.env.PORTABLE_EXECUTABLE_FILE || process.execPath)
+      : __dirname;
+    const logoAbs = path.isAbsolute(config.logoPath)
+      ? config.logoPath
+      : path.join(logoDir, config.logoPath);
+    if (!fs.existsSync(logoAbs)) return null;
+    const ext = path.extname(logoAbs).toLowerCase().replace('.', '');
+    const mime = ext === 'svg' ? 'image/svg+xml' : `image/${ext === 'jpg' ? 'jpeg' : ext}`;
+    const data = fs.readFileSync(logoAbs);
+    return `data:${mime};base64,${data.toString('base64')}`;
+  } catch (e) {
+    return null;
+  }
+}
+
+function createWindow(config) {
+  const win = new BrowserWindow({
+    width: 1400,
+    height: 900,
+    minWidth: 1100,
+    minHeight: 700,
+    title: config.windowTitle || config.companyName,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      nodeIntegration: false,
+      contextIsolation: true,
+    },
+    show: false,
+  });
+
+  win.loadFile(path.join(__dirname, 'src', 'index.html'));
+  win.once('ready-to-show', () => { win.show(); });
+
+  const menu = Menu.buildFromTemplate([
+    {
+      label: 'Soubor',
+      submenu: [
+        { label: 'Otevřít jinou databázi...', click: () => win.webContents.executeJavaScript('openDatabaseFile()') },
+        { type: 'separator' },
+        { label: 'Uložit databázi (Ctrl+S)', accelerator: 'CmdOrCtrl+S', click: () => win.webContents.executeJavaScript('saveDatabase()') },
+        { type: 'separator' },
+        { role: 'quit', label: 'Zavřít' },
+      ],
+    },
+    {
+      label: 'Zobrazení',
+      submenu: [
+        { role: 'reload', label: 'Znovu načíst' },
+        { role: 'toggleDevTools', label: 'Vývojářské nástroje' },
+        { type: 'separator' },
+        { role: 'resetZoom', label: 'Výchozí zoom' },
+        { role: 'zoomIn', label: 'Přiblížit' },
+        { role: 'zoomOut', label: 'Oddálit' },
+        { type: 'separator' },
+        { role: 'togglefullscreen', label: 'Celá obrazovka' },
+      ],
+    },
+    {
+      label: 'Tisk',
+      submenu: [
+        { label: 'Tisknout aktuální záložku', accelerator: 'CmdOrCtrl+P', click: () => win.webContents.print({ silent: false, printBackground: true }) },
+      ],
+    },
+  ]);
+  Menu.setApplicationMenu(menu);
+}
+
+app.whenReady().then(() => {
+  const config = loadConfig();
+  const logoDataUri = getLogoDataUri(config);
+
+  // IPC: Vrátí config pro renderer
+  ipcMain.handle('config:get', () => ({ ...config, logoDataUri }));
+
+  // IPC: Načtení databáze
+  ipcMain.handle('db:load', async () => {
+    const dbPath = getDbPath();
+    try {
+      // Zajisti existenci složky data/
+      const dataDir = path.dirname(dbPath);
+      if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
+      if (!fs.existsSync(dbPath)) return { success: false, path: dbPath };
+      const raw = fs.readFileSync(dbPath, 'utf-8');
+      const data = JSON.parse(raw);
+      return { success: true, data, path: dbPath };
+    } catch (err) {
+      return { success: false, error: err.message, path: dbPath };
+    }
+  });
+
+  // IPC: Uložení databáze
+  ipcMain.handle('db:save', async (_event, jsonString) => {
+    const dbPath = getDbPath();
+    try {
+      const dataDir = path.dirname(dbPath);
+      if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
+      fs.writeFileSync(dbPath, jsonString, 'utf-8');
+      return { success: true, path: dbPath };
+    } catch (err) {
+      return { success: false, error: err.message };
+    }
+  });
+
+  // IPC: Dialog pro otevření jiného JSON souboru
+  ipcMain.handle('db:open-dialog', async () => {
+    const { canceled, filePaths } = await dialog.showOpenDialog({
+      title: 'Otevřít databázi',
+      filters: [{ name: 'JSON soubory', extensions: ['json'] }],
+      properties: ['openFile'],
+    });
+    if (canceled || filePaths.length === 0) return { success: false, cancelled: true };
+    try {
+      const raw = fs.readFileSync(filePaths[0], 'utf-8');
+      const data = JSON.parse(raw);
+      return { success: true, data, path: filePaths[0] };
+    } catch (err) {
+      return { success: false, error: err.message };
+    }
+  });
+
+  // IPC: Vrátí aktuální cestu k DB
+  ipcMain.handle('db:get-path', () => getDbPath());
+
+  // IPC: Uložení PDF do Downloads
+  ipcMain.handle('pdf:save-and-open', async (_event, base64data, fileName) => {
+    const { shell, app } = require('electron');
+    try {
+      const downloadsDir = app.getPath('downloads');
+      const filePath = path.join(downloadsDir, fileName);
+      fs.writeFileSync(filePath, Buffer.from(base64data, 'base64'));
+      await shell.openPath(filePath);
+      return { success: true, path: filePath };
+    } catch (err) {
+      return { success: false, error: err.message };
+    }
+  });
+
+  createWindow(config);
+  app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(config); });
+});
+
+app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

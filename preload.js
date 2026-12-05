@@ -1,0 +1,22 @@
+const { contextBridge, ipcRenderer } = require('electron');
+
+// Bezpečný most mezi renderer procesem (HTML) a main procesem (Node.js)
+contextBridge.exposeInMainWorld('electronAPI', {
+  // Načte database.json ze složky vedle .exe
+  loadDatabase: () => ipcRenderer.invoke('db:load'),
+
+  // Uloží database.json do složky vedle .exe
+  saveDatabase: (jsonString) => ipcRenderer.invoke('db:save', jsonString),
+
+  // Otevře dialog pro výběr jiného JSON souboru
+  openDatabaseDialog: () => ipcRenderer.invoke('db:open-dialog'),
+
+  // Vrátí aktuální cestu k DB souboru
+  getDbPath: () => ipcRenderer.invoke('db:get-path'),
+
+  // Uloží PDF přes dialog a otevře ho
+  savePdfAndOpen: (base64data, fileName) => ipcRenderer.invoke('pdf:save-and-open', base64data, fileName),
+
+  // Vrátí konfiguraci aplikace (název firmy, barva, logo)
+  getConfig: () => ipcRenderer.invoke('config:get'),
+});

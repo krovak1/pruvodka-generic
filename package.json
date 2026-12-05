@@ -1,0 +1,102 @@
+{
+  "name": "pruvodka-zbozi",
+  "version": "3.0.0",
+  "description": "Průvodka zboží – univerzální aplikace pro průvodky řezaného materiálu",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build:portable": "electron-builder --win portable --x64",
+    "build:installer": "electron-builder --win nsis --x64",
+    "build:deb": "electron-builder --linux deb --x64",
+    "build:rpm": "electron-builder --linux rpm --x64",
+    "build:linux": "electron-builder --linux deb rpm --x64"
+  },
+  "author": {
+    "name": "Průvodka zboží",
+    "email": "marekchromy@seznam.cz"
+  },
+  "homepage": "https://github.com/krovak1/pruvodka-hornbach",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/krovak1/pruvodka-hornbach"
+  },
+  "devDependencies": {
+    "electron": "28.0.0",
+    "electron-builder": "24.13.3"
+  },
+  "build": {
+    "appId": "cz.pruvodka.zbozi",
+    "productName": "Průvodka zboží",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "src/**/*"
+    ],
+    "win": {
+      "icon": "icon.ico",
+      "signAndEditExecutable": false,
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false,
+      "allowElevation": false,
+      "installerIcon": null,
+      "uninstallerIcon": null,
+      "artifactName": "Pruvodka_Zbozi_setup.exe",
+      "shortcutName": "Průvodka zboží",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    },
+    "portable": {
+      "artifactName": "Pruvodka_Zbozi.exe"
+    },
+    "linux": {
+      "icon": "icon.png",
+      "target": [
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "rpm",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "category": "Utility",
+      "synopsis": "Průvodka zboží",
+      "description": "Aplikace pro generování průvodek řezaného materiálu",
+      "executableArgs": [
+        "--no-sandbox"
+      ]
+    },
+    "deb": {
+      "artifactName": "pruvodka-zbozi.deb"
+    },
+    "rpm": {
+      "artifactName": "pruvodka-zbozi.rpm"
+    }
+  }
+}
