@@ -28,6 +28,11 @@ function getDbPath() {
 }
 
 function getConfigPath() {
+  if (process.platform !== 'win32') {
+    // Linux: ~/.config/pruvodka-zbozi/config.json
+    const configHome = process.env.XDG_CONFIG_HOME || path.join(require('os').homedir(), '.config');
+    return path.join(configHome, 'pruvodka-zbozi', 'config.json');
+  }
   return path.join(getAppDir(), 'config.json');
 }
 
@@ -40,6 +45,9 @@ function loadConfig() {
     windowTitle: 'Průvodka zboží'
   };
   try {
+    // Vytvoř složku pokud neexistuje (důležité na Linuxu)
+    const configDir = path.dirname(configPath);
+    if (!fs.existsSync(configDir)) fs.mkdirSync(configDir, { recursive: true });
     if (fs.existsSync(configPath)) {
       const raw = fs.readFileSync(configPath, 'utf-8');
       return { ...defaults, ...JSON.parse(raw) };
