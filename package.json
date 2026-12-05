@@ -15,11 +15,11 @@
     "name": "Průvodka zboží",
     "email": "marekchromy@seznam.cz"
   },
-  "homepage": "https://github.com/krovak1/pruvodka-hornbach",
+  "homepage": "https://github.com/krovak1/pruvodka-generic",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/krovak1/pruvodka-hornbach"
+    "url": "https://github.com/krovak1/pruvodka-generic.git"
   },
   "devDependencies": {
     "electron": "28.0.0",
@@ -90,13 +90,19 @@
       "description": "Aplikace pro generování průvodek řezaného materiálu",
       "executableArgs": [
         "--no-sandbox"
-      ]
+      ],
+      "artifactName": "pruvodka-zbozi"
     },
     "deb": {
       "artifactName": "pruvodka-zbozi.deb"
     },
     "rpm": {
       "artifactName": "pruvodka-zbozi.rpm"
-    }
+    },
+    "artifactName": "${productName}-${version}.${ext}"
+  },
+  "dependencies": {
+    "jspdf": "^4.2.1",
+    "qrcodejs": "^1.0.0"
   }
 }

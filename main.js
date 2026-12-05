@@ -115,6 +115,29 @@ app.whenReady().then(() => {
   // IPC: Vrátí config pro renderer
   ipcMain.handle('config:get', () => ({ ...config, logoDataUri }));
 
+  // IPC: Uloží config.json vedle EXE
+  ipcMain.handle('config:save', async (_event, newCfg) => {
+    try {
+      const configPath = getConfigPath();
+      const toSave = {
+        companyName: newCfg.companyName || 'Průvodka zboží',
+        windowTitle: newCfg.windowTitle || newCfg.companyName || 'Průvodka zboží',
+        primaryColor: newCfg.primaryColor || '#2563eb',
+        logoPath: newCfg.logoPath || null,
+      };
+      fs.writeFileSync(configPath, JSON.stringify(toSave, null, 2), 'utf-8');
+      // Aktualizuj interní config
+      Object.assign(config, toSave);
+      const newLogoUri = getLogoDataUri(config);
+      // Aktualizuj titulek okna
+      const wins = BrowserWindow.getAllWindows();
+      if (wins.length > 0) wins[0].setTitle(toSave.windowTitle || toSave.companyName);
+      return { success: true, logoDataUri: newLogoUri };
+    } catch (err) {
+      return { success: false, error: err.message };
+    }
+  });
+
   // IPC: Načtení databáze
   ipcMain.handle('db:load', async () => {
     const dbPath = getDbPath();

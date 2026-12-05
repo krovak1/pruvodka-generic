@@ -19,4 +19,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // Vrátí konfiguraci aplikace (název firmy, barva, logo)
   getConfig: () => ipcRenderer.invoke('config:get'),
+
+  // Uloží konfiguraci do config.json vedle EXE
+  saveConfig: (cfg) => ipcRenderer.invoke('config:save', cfg),
 });
