@@ -97,7 +97,8 @@
       "artifactName": "pruvodka-zbozi.deb"
     },
     "rpm": {
-      "artifactName": "pruvodka-zbozi.rpm"
+      "artifactName": "pruvodka-zbozi.rpm",
+      "compression": "xz"
     },
     "artifactName": "${productName}-${version}.${ext}"
   },
