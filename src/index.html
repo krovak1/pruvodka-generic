@@ -2337,6 +2337,17 @@
                     <p style="color:#888;font-size:0.82em;margin:4px 0 0;">Relativní cesta od EXE, nebo absolutní. Prázdné = zobrazí se název firmy.</p>
                 </div>
 
+                <!-- Složka databáze - pouze Linux -->
+                <div id="cfg-dbpath-section" style="display:none;border-top:1px solid #e0e0e0;padding-top:18px;margin-top:4px;">
+                    <label style="display:block;font-weight:600;margin-bottom:6px;">🗄️ Složka pro databázi <span style="font-weight:400;color:#888;">(pouze Linux)</span></label>
+                    <div style="display:flex;gap:8px;align-items:center;">
+                        <input type="text" id="cfg-dbPath" placeholder="Výchozí: ~/.local/share/pruvodka-zbozi/"
+                            style="flex:1;padding:9px 12px;border:1px solid #ccc;border-radius:5px;font-size:1em;font-family:monospace;">
+                        <button onclick="chooseDbDir()" style="background:#6c757d;color:white;border:none;border-radius:5px;padding:9px 14px;font-size:1em;cursor:pointer;">📂 Vybrat</button>
+                    </div>
+                    <p style="color:#888;font-size:0.82em;margin:4px 0 0;">Složka kde se uloží <code>database.json</code>. Prázdné = výchozí umístění. Změna se projeví po restartu.</p>
+                </div>
+
                 <div style="display:flex;gap:12px;margin-top:8px;">
                     <button onclick="saveConfig()" style="background:var(--primary-color);color:white;border:none;border-radius:5px;padding:10px 24px;font-size:1em;cursor:pointer;font-weight:600;">💾 Uložit nastavení</button>
                     <button onclick="loadConfigToForm()" style="background:#6c757d;color:white;border:none;border-radius:5px;padding:10px 18px;font-size:1em;cursor:pointer;">↩️ Obnovit</button>
@@ -4556,32 +4567,50 @@ function generatePDFWhole(sheetId) {
             const colorEl = document.getElementById('cfg-primaryColor');
             const colorHexEl = document.getElementById('cfg-primaryColorHex');
             const logoEl = document.getElementById('cfg-logoPath');
+            const dbPathEl = document.getElementById('cfg-dbPath');
             if (nameEl) nameEl.value = cfg.companyName || '';
             if (titleEl) titleEl.value = cfg.windowTitle || '';
             const color = cfg.primaryColor || '#2563eb';
             if (colorEl) colorEl.value = color;
             if (colorHexEl) colorHexEl.value = color;
             if (logoEl) logoEl.value = cfg.logoPath || '';
+            if (dbPathEl) dbPathEl.value = cfg.dbPath || '';
+            // Zobraz sekci pro cestu k DB jen na Linuxu
+            const dbSection = document.getElementById('cfg-dbpath-section');
+            if (dbSection && window.electronAPI && window.electronAPI.isLinux && window.electronAPI.isLinux()) {
+                dbSection.style.display = 'block';
+            }
+        }
+
+        async function chooseDbDir() {
+            if (!window.electronAPI || !window.electronAPI.chooseDbDir) return;
+            const result = await window.electronAPI.chooseDbDir();
+            if (result && result.success && result.dir) {
+                const el = document.getElementById('cfg-dbPath');
+                if (el) el.value = result.dir;
+            }
         }
 
         async function saveConfig() {
-            const statusEl = document.getElementById('cfg-status');
             if (!window.electronAPI || !window.electronAPI.saveConfig) {
                 showCfgStatus('error', '⚠️ Ukládání konfigurace není dostupné (pouze v Electron verzi).');
                 return;
             }
+            const dbPathEl = document.getElementById('cfg-dbPath');
             const cfg = {
                 companyName: document.getElementById('cfg-companyName').value.trim() || 'Průvodka zboží',
                 windowTitle: document.getElementById('cfg-windowTitle').value.trim() || '',
                 primaryColor: document.getElementById('cfg-primaryColorHex').value.trim() || '#2563eb',
-                logoPath: document.getElementById('cfg-logoPath').value.trim() || null
+                logoPath: document.getElementById('cfg-logoPath').value.trim() || null,
+                dbPath: dbPathEl ? (dbPathEl.value.trim() || null) : null
             };
             if (!cfg.windowTitle) cfg.windowTitle = cfg.companyName;
             const result = await window.electronAPI.saveConfig(cfg);
             if (result && result.success) {
                 window._appConfig = { ...window._appConfig, ...cfg, logoDataUri: result.logoDataUri };
                 await applyConfig(cfg);
-                showCfgStatus('success', '✅ Nastavení uloženo. Změny jsou ihned aktivní.');
+                const dbNote = cfg.dbPath ? ' Nová složka databáze se projeví po restartu.' : '';
+                showCfgStatus('success', '✅ Nastavení uloženo. Změny jsou ihned aktivní.' + dbNote);
             } else {
                 showCfgStatus('error', '❌ Chyba při ukládání: ' + (result && result.error ? result.error : 'Neznámá chyba'));
             }

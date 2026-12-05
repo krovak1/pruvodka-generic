@@ -11,6 +11,19 @@ function getAppDir() {
 }
 
 function getDbPath() {
+  // Vlastní cesta z config.json (pouze Linux)
+  if (process.platform !== 'win32') {
+    try {
+      const cfgPath = getConfigPath();
+      if (fs.existsSync(cfgPath)) {
+        const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf-8'));
+        if (cfg.dbPath) return cfg.dbPath;
+      }
+    } catch (e) {}
+    // Výchozí pro Linux: ~/.local/share/pruvodka-zbozi/database.json
+    const dataHome = process.env.XDG_DATA_HOME || path.join(require('os').homedir(), '.local', 'share');
+    return path.join(dataHome, 'pruvodka-zbozi', 'database.json');
+  }
   return path.join(getAppDir(), 'data', 'database.json');
 }
 
@@ -112,8 +125,22 @@ app.whenReady().then(() => {
   const config = loadConfig();
   const logoDataUri = getLogoDataUri(config);
 
-  // IPC: Vrátí config pro renderer
-  ipcMain.handle('config:get', () => ({ ...config, logoDataUri }));
+  // IPC: Vrátí config pro renderer (včetně aktuální dbPath na Linuxu)
+  ipcMain.handle('config:get', () => ({
+    ...config,
+    logoDataUri,
+    dbPath: config.dbPath || null,
+  }));
+
+  // IPC: Dialog pro výběr složky databáze (pouze Linux)
+  ipcMain.handle('db:choose-dir', async () => {
+    const { canceled, filePaths } = await dialog.showOpenDialog({
+      title: 'Vyberte složku pro databázi',
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    if (canceled || filePaths.length === 0) return { success: false, cancelled: true };
+    return { success: true, dir: filePaths[0] };
+  });
 
   // IPC: Uloží config.json vedle EXE
   ipcMain.handle('config:save', async (_event, newCfg) => {
@@ -124,6 +151,7 @@ app.whenReady().then(() => {
         windowTitle: newCfg.windowTitle || newCfg.companyName || 'Průvodka zboží',
         primaryColor: newCfg.primaryColor || '#2563eb',
         logoPath: newCfg.logoPath || null,
+        ...(process.platform !== 'win32' && newCfg.dbPath ? { dbPath: newCfg.dbPath } : {}),
       };
       fs.writeFileSync(configPath, JSON.stringify(toSave, null, 2), 'utf-8');
       // Aktualizuj interní config

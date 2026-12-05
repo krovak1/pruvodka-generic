@@ -22,4 +22,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // Uloží konfiguraci do config.json vedle EXE
   saveConfig: (cfg) => ipcRenderer.invoke('config:save', cfg),
+
+  // Dialog pro výběr složky databáze (pouze Linux)
+  chooseDbDir: () => ipcRenderer.invoke('db:choose-dir'),
+
+  // Vrátí true pokud běžíme na Linuxu
+  isLinux: () => process.platform === 'linux',
 });
