@@ -4,6 +4,11 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Verze (např. v3.1)'
+        required: true
 
 jobs:
   build-linux:
@@ -54,9 +59,11 @@ jobs:
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
-          name: Průvodka zboží ${{ github.ref_name }}
+          tag_name: ${{ inputs.version || github.ref_name }}
+          target_commitish: ${{ github.sha }}
+          name: Průvodka zboží ${{ inputs.version || github.ref_name }}
           body: |
-            ## Průvodka zboží ${{ github.ref_name }}
+            ## Průvodka zboží ${{ inputs.version || github.ref_name }}
 
             Generická konfigurovatelná verze aplikace pro průvodky řezaného materiálu.
 
