@@ -1,6 +1,6 @@
 {
   "name": "pruvodka-zbozi",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Průvodka zboží – univerzální aplikace pro průvodky řezaného materiálu",
   "main": "main.js",
   "scripts": {
@@ -98,7 +98,10 @@
     },
     "rpm": {
       "artifactName": "pruvodka-zbozi.rpm",
-      "compression": "xz"
+      "compression": "xz",
+      "fpm": [
+        "--rpm-rpmbuild-define=_build_id_links none"
+      ]
     },
     "artifactName": "${productName}-${version}.${ext}"
   },
