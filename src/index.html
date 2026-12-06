@@ -3927,8 +3927,18 @@ function pdfQrSection(doc, y, sheetId) {
         .filter(it => it.style.display !== 'none' && it.querySelector('.qr-code canvas'));
     if (!items.length) return y;
 
-    const BOX_W = 95, BOX_H = 36, GAP = 2, QR = 32;
-    if (y + 14 + BOX_H > 287) { y = pdfNewPage(doc) + 4; }
+    const BOX_W = 95, GAP = 2;
+    // Přizpůsobí velikost boxů tak, aby se všechny QR vešly na zbytek aktuální strany
+    const LIMIT = 287;
+    const n = items.length;
+    const fitRows = Math.ceil(n / 2);
+    let BOX_H = 36;
+    if (y + 14 + BOX_H > LIMIT) { y = pdfNewPage(doc) + 4; }
+    const avail = LIMIT - (y + 14);
+    const need = fitRows * (BOX_H + GAP);
+    if (need > avail) BOX_H = Math.max(24, Math.floor(avail / fitRows) - GAP);
+    const k = BOX_H / 36;
+    const QR = Math.round((BOX_H - 4) * 10) / 10;
 
     doc.setFillColor(...acc);
     doc.rect(PDF_X0, y, PDF_W, 12, 'F');
@@ -3940,8 +3950,8 @@ function pdfQrSection(doc, y, sheetId) {
 
     let col = 0;
     items.forEach(item => {
-        if (y + BOX_H > 287) { y = pdfNewPage(doc) + 2; col = 0; }
-        const bx = PDF_X0 + col * (BOX_W + GAP);
+        if (y + BOX_H > LIMIT) { y = pdfNewPage(doc) + 2; col = 0; }
+        const bx = PDF_X0 + col * (BOX_W + 4);
 
         doc.setFillColor(250, 250, 250);
         doc.setDrawColor(200, 200, 200);
@@ -3949,28 +3959,28 @@ function pdfQrSection(doc, y, sheetId) {
         doc.rect(bx, y, BOX_W, BOX_H, 'FD');
 
         const canvas = item.querySelector('.qr-code canvas');
-        doc.addImage(canvas.toDataURL('image/png'), 'PNG', bx + 3, y + (BOX_H - QR) / 2, QR, QR);
+        doc.addImage(canvas.toDataURL('image/png'), 'PNG', bx + 2.5, y + (BOX_H - QR) / 2, QR, QR);
 
-        const tx = bx + QR + 7;
-        const tw = BOX_W - QR - 10;
+        const tx = bx + QR + 6;
+        const tw = BOX_W - QR - 8;
         const label = item.querySelector('.label').textContent;
         const code = item.querySelector('.code').textContent;
         const amount = item.querySelector('.amount').textContent;
 
         doc.setFont(undefined, 'bold');
-        doc.setFontSize(10.5);
+        doc.setFontSize(10.5 * Math.max(k, 0.85));
         doc.setTextColor(40, 40, 40);
         const lines = doc.splitTextToSize(removeDiacritics(label), tw).slice(0, 2);
-        lines.forEach((ln, i) => doc.text(ln, tx, y + 7.5 + i * 4.4));
+        lines.forEach((ln, i) => doc.text(ln, tx, y + 7.5 * k + i * 4.4 * Math.max(k, 0.85)));
 
-        doc.setFontSize(13);
+        doc.setFontSize(13 * Math.max(k, 0.85));
         doc.setTextColor(0, 0, 0);
-        pdfText(doc, `Kód: ${code}`, tx, y + 19);
+        pdfText(doc, `Kód: ${code}`, tx, y + 19 * k);
 
         doc.setFont(undefined, 'bold');
         doc.setTextColor(200, 0, 0);
-        pdfFit(doc, amount, tw, 15, 9);
-        pdfText(doc, amount, tx, y + 29.5);
+        pdfFit(doc, amount, tw, 15 * Math.max(k, 0.85), 9);
+        pdfText(doc, amount, tx, y + 29.5 * k);
 
         col++;
         if (col === 2) { col = 0; y += BOX_H + GAP; }
