@@ -2861,17 +2861,20 @@ function normalizeDatabase() {
 
             if (!matInput || !edgeInput) return;
             // Doplnit i pokud je prázdné, nebo pokud bylo automaticky doplněno dříve
-            if (edgeInput.value && !edgeInput.dataset.autoFilled) return;
+            // Ručně zvolenou hranu nepřepisovat; jinak vždy následuje materiál
+            if (edgeInput.value && edgeInput.dataset.manual === '1') return;
 
             const matchedEdge = findMatchingEdge(matInput.value);
             if (matchedEdge) {
                 edgeInput.value = matchedEdge;
                 edgeInput.dataset.autoFilled = '1';
+                edgeInput.dataset.manual = '';
                 edgeInput.classList.add('auto-filled');
                 setTimeout(() => edgeInput.classList.remove('auto-filled'), 2000);
                 calculateRowLDTD(sheetId, rowId);
             } else {
-                // Žádná shoda - vymazat auto-filled flag ale nechat hodnotu
+                // Žádná shoda - automaticky doplněnou hranu z jiného materiálu odstranit
+                if (edgeInput.value && edgeInput.dataset.manual !== '1') { edgeInput.value = ''; calculateRowLDTD(sheetId, rowId); }
                 edgeInput.dataset.autoFilled = '';
             }
         }
@@ -2897,6 +2900,11 @@ function normalizeDatabase() {
         function handleEdgeFocus(sheetId, rowId) {
             const currentInput = document.getElementById(`edge${sheetId}_${rowId}`);
 
+            if (currentInput && !currentInput.value && sheetId === 1) {
+                const m = document.getElementById(`mat${sheetId}_${rowId}`);
+                const me = m && m.value ? findMatchingEdge(m.value) : null;
+                if (me) { currentInput.value = me; currentInput.dataset.autoFilled = '1'; currentInput.dataset.manual = ''; return; }
+            }
             if (rowId > 0 && currentInput && !currentInput.value) {
                 for (let i = 0; i < rowId; i++) {
                     const prevInput = document.getElementById(`edge${sheetId}_${i}`);
@@ -3045,6 +3053,7 @@ function normalizeDatabase() {
 
             if (!input || !list) return;
 
+            if (type === 'edge' && sheetId === 1) input.dataset.manual = input.value ? '1' : '';
             const term = input.value.toUpperCase();
 
             if (term.length === 0) {
@@ -3099,7 +3108,7 @@ function normalizeDatabase() {
                 listId = `autoEdge${sheetId}_${rowId}`;
                 // Ručně vybraná hrana - zrušit autoFilled flag
                 const edgeEl = document.getElementById(inputId);
-                if (edgeEl) edgeEl.dataset.autoFilled = '';
+                if (edgeEl) { edgeEl.dataset.autoFilled = ''; edgeEl.dataset.manual = '1'; }
             } else if (type === 'product') {
                 inputId = `prod${sheetId}_${rowId}`;
                 listId = `autoProd${sheetId}_${rowId}`;
