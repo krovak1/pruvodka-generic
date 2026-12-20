@@ -3361,70 +3361,21 @@ function calculateRowLDTD(sheetId, rowIndex) {
         function addRow(sheetId) {
             const tbody = document.getElementById(`dataRows${sheetId}`);
             const rowIndex = tbody.children.length;
-            const isLDTD = sheetId === 1;
-            const tr = document.createElement('tr');
-
-            if (isLDTD) {
-                tr.innerHTML = `
-                    <td>
-                        <div class="autocomplete-wrapper">
-                            <input type="text" class="autocomplete-input"
-                                   id="mat${sheetId}_${rowIndex}"
-                                   oninput="showAutocomplete(${sheetId}, ${rowIndex}, 'material')"
-                                   onfocus="handleFocus(${sheetId}, ${rowIndex})"
-                                   onblur="resolveCodeToName(${sheetId}, ${rowIndex}, 'material')"
-                                   placeholder="">
-                            <span class="autocomplete-arrow" onclick="toggleDropdown(${sheetId}, ${rowIndex}, 'material')">▼</span>
-                            <div class="autocomplete-list" id="auto${sheetId}_${rowIndex}"></div>
-                        </div>
-                    </td>
-                    <td><input type="number" step="1" min="0" oninput="calculateRowLDTD(${sheetId}, ${rowIndex})"></td>
-                    <td><input type="number" step="0.001" min="0" oninput="calculateRowLDTD(${sheetId}, ${rowIndex})"></td>
-                    <td><input type="number" step="0.001" min="0" oninput="calculateRowLDTD(${sheetId}, ${rowIndex})"></td>
-                    <td><input type="number" step="1" min="0" oninput="calculateRowLDTD(${sheetId}, ${rowIndex})"></td>
-                    <td><input type="number" step="0.001" class="readonly" readonly></td>
-                    <td>
-                        <div class="edge-selector" id="edgeSel${sheetId}_${rowIndex}">
-                            <label><input type="checkbox" onchange="updateEdgeDiagram(${sheetId}, ${rowIndex}); calculateRowLDTD(${sheetId}, ${rowIndex})">A</label>
-                            <label><input type="checkbox" onchange="updateEdgeDiagram(${sheetId}, ${rowIndex}); calculateRowLDTD(${sheetId}, ${rowIndex})">B</label>
-                            <label><input type="checkbox" onchange="updateEdgeDiagram(${sheetId}, ${rowIndex}); calculateRowLDTD(${sheetId}, ${rowIndex})">C</label>
-                            <label><input type="checkbox" onchange="updateEdgeDiagram(${sheetId}, ${rowIndex}); calculateRowLDTD(${sheetId}, ${rowIndex})">D</label>
-                        </div>
-                    </td>
-                    <td>
-                        <div class="autocomplete-wrapper">
-                            <input type="text" class="autocomplete-input"
-                                   id="edge${sheetId}_${rowIndex}"
-                                   oninput="showAutocomplete(${sheetId}, ${rowIndex}, 'edge')"
-                                   onfocus="handleEdgeFocus(${sheetId}, ${rowIndex})"
-                                   onblur="resolveCodeToName(${sheetId}, ${rowIndex}, 'edge')"
-                                   placeholder="ABS hrana">
-                            <span class="autocomplete-arrow" onclick="toggleDropdown(${sheetId}, ${rowIndex}, 'edge')">▼</span>
-                            <div class="autocomplete-list" id="autoEdge${sheetId}_${rowIndex}"></div>
-                        </div>
-                    </td>
-                    <td><input type="number" step="0.001" class="readonly" readonly></td>`;
-            } else {
-                tr.innerHTML = `
-                    <td>
-                        <div class="autocomplete-wrapper">
-                            <input type="text" class="autocomplete-input"
-                                   id="mat${sheetId}_${rowIndex}"
-                                   oninput="showAutocomplete(${sheetId}, ${rowIndex}, 'material')"
-                                   onfocus="handleFocus(${sheetId}, ${rowIndex})"
-                                   onblur="resolveCodeToName(${sheetId}, ${rowIndex}, 'material')"
-                                   placeholder="">
-                            <span class="autocomplete-arrow" onclick="toggleDropdown(${sheetId}, ${rowIndex}, 'material')">▼</span>
-                            <div class="autocomplete-list" id="auto${sheetId}_${rowIndex}"></div>
-                        </div>
-                    </td>
-                    <td><input type="number" step="1" min="0" oninput="calculateRow(${sheetId}, ${rowIndex})"></td>
-                    <td><input type="number" step="1" min="0" oninput="calculateRow(${sheetId}, ${rowIndex})"></td>
-                    <td><input type="number" step="1" min="0" oninput="calculateRow(${sheetId}, ${rowIndex})"></td>
-                    <td><input type="number" step="0.001" class="readonly" readonly></td>`;
-            }
-
+            // Nový řádek = kopie prvního řádku listu (stejné sloupce jako ostatní řádky)
+            const tr = tbody.children[0].cloneNode(true);
+            const html = tr.innerHTML
+                .replace(new RegExp(`\\(${sheetId}, 0([,)])`, 'g'), `(${sheetId}, ${rowIndex}$1`)
+                .replace(new RegExp(`(id="(?:mat|edge|auto|autoEdge|diagram|edgeSel)${sheetId})_0"`, 'g'), `$1_${rowIndex}"`);
+            tr.innerHTML = html;
+            tr.querySelectorAll('input').forEach(inp => {
+                if (inp.type === 'checkbox') inp.checked = false; else inp.value = '';
+                delete inp.dataset.autoFilled; delete inp.dataset.manual;
+                inp.style.background = '';
+            });
+            tr.querySelectorAll('.autocomplete-list').forEach(l => { l.innerHTML = ''; l.classList.remove('show'); });
+            tr.querySelectorAll('.edge-diagram-mini').forEach(d => d.className = 'edge-diagram-mini');
             tbody.appendChild(tr);
+            if (sheetId === 1) updateEdgeDiagram(sheetId, rowIndex);
             // Zaměřit se na nový řádek
             const newInput = document.getElementById(`mat${sheetId}_${rowIndex}`);
             if (newInput) newInput.focus();
