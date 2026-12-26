@@ -2010,12 +2010,6 @@ tbody tr:nth-child(even) td{background:transparent;}
                 
             </table>
 
-            <div class="extras-box">
-                <h4>➕ Kusové položky <span>(frézování, panty, šikmý řez…)</span></h4>
-                <table><tbody id="extraRows2"></tbody></table>
-                <button class="btn-add" style="margin-top:6px" onclick="addExtraRow(2)">➕ Přidat kusovou položku</button>
-            </div>
-
             <div class="cashier-section">
                 <h3>PRO POKLADNU</h3>
                 <div id="cashierItems2"></div>
@@ -2230,12 +2224,6 @@ tbody tr:nth-child(even) td{background:transparent;}
                 
             </table>
 
-            <div class="extras-box">
-                <h4>➕ Kusové položky <span>(frézování, panty, šikmý řez…)</span></h4>
-                <table><tbody id="extraRows3"></tbody></table>
-                <button class="btn-add" style="margin-top:6px" onclick="addExtraRow(3)">➕ Přidat kusovou položku</button>
-            </div>
-
             <div class="cashier-section">
                 <h3>PRO POKLADNU</h3>
                 <div id="cashierItems3"></div>
@@ -2275,7 +2263,7 @@ tbody tr:nth-child(even) td{background:transparent;}
                     <tr><td style="width:150px">Lepení hrany</td><td><input type="text" id="svc-lepeni-name" oninput="servicesChanged()"></td><td style="width:140px"><input type="text" id="svc-lepeni-code" placeholder="kód" oninput="servicesChanged()"></td></tr>
                     <tr><td>Řezání</td><td><input type="text" id="svc-rez-name" oninput="servicesChanged()"></td><td><input type="text" id="svc-rez-code" placeholder="kód" oninput="servicesChanged()"></td></tr>
                 </tbody></table>
-                <h4 style="margin:14px 0 6px">Kusové položky / služby <span>(frézování, panty, šikmý řez… – nabízejí se ve všech sekcích v „Kusové položky“)</span></h4>
+                <h4 style="margin:14px 0 6px">Kusové položky / služby <span>(frézování, panty, šikmý řez… – v OSB a LDTD pod „Kusové položky“, v Deskách a Celých kusech přímo v horním okně)</span></h4>
                 <table><tbody id="svc-list"></tbody></table>
                 <button class="btn-add" style="margin-top:6px" onclick="addServiceRow()">➕ Přidat službu</button>
             </div>
@@ -2425,6 +2413,9 @@ tbody tr:nth-child(even) td{background:transparent;}
                 <h2>Uložené průvodky (soubor archive.json vedle database.json)</h2>
             </div>
             <div style="margin:10px 0"><input type="text" id="archSearch" placeholder="🔍 Hledat podle zákazníka…" oninput="renderArchive()" style="width:100%;max-width:420px;padding:8px 12px;border-radius:8px"></div>
+            <label style="display:flex;justify-content:center;align-items:center;gap:8px;margin:8px 0;font-size:14px;cursor:pointer">
+                <input type="checkbox" id="archAuto" onchange="setArchAutoDelete(this.checked)" style="width:auto"> Automaticky mazat záznamy starší než 14 dní <span style="color:var(--muted,#777)">(PDF ve Stažených zůstanou)</span>
+            </label>
             <div id="archList"></div>
             <p id="archInfo" style="color:var(--muted,#777);font-size:12px;margin-top:14px"></p>
         </div>
@@ -3062,7 +3053,7 @@ function normalizeDatabase() {
                 data = products;
             } else if (sheetId === 3) {
                 inputId = `prod${sheetId}_${rowId}`;
-                data = materials;
+                data = wholeData();
             } else {
                 inputId = `mat${sheetId}_${rowId}`;
                 data = materials;
@@ -3103,7 +3094,7 @@ function normalizeDatabase() {
                 data = products;
             } else if (sheetId === 3 && type === 'material') {
                 listId = `autoWhole${sheetId}_${rowId}`;
-                data = materials;
+                data = wholeData();
             } else if (type === 'product') {
                 listId = `autoProd${sheetId}_${rowId}`;
                 data = products;
@@ -3144,7 +3135,7 @@ function normalizeDatabase() {
             } else if (sheetId === 3 && type === 'material') {
                 inputId = `prod${sheetId}_${rowId}`;
                 listId = `autoWhole${sheetId}_${rowId}`;
-                data = materials;
+                data = wholeData();
             } else {
                 inputId = `mat${sheetId}_${rowId}`;
                 listId = `auto${sheetId}_${rowId}`;
@@ -3286,7 +3277,7 @@ function normalizeDatabase() {
                                 <span class="code">${code}</span>
                             </div>
                             <div class="info-row">
-                                <span class="amount">${pdfFmtAmount(amount)}</span>
+                                <span class="amount">${pdfFmtAmount(amount, prodName)}</span>
                             </div>
                         </div>
                     `;
@@ -3446,7 +3437,7 @@ function normalizeDatabase() {
                 if (prodInput && amountInput && prodInput.value && amountInput.value) {
                     const prodName = normKey(prodInput.value);
                     const amount = amountInput.value;
-                    const code = materials[prodName] || '';
+                    const code = wholeData()[prodName] || '';
 
                     const qrId = `qrWhole${sheetId}_${qrIndex}`;
                     qrIndex++;
@@ -3502,7 +3493,7 @@ function updateWholeQR(sheetId, rowId) {
     if (qrCell) {
         if (prodInput && amountInput && prodInput.value && amountInput.value) {
             const prodName = normKey(prodInput.value);
-            const code = materials[prodName] || "";
+            const code = wholeData()[prodName] || "";
             if (code) {
                 qrCell.innerHTML = `<div class="qr-inline" id="qrInline${sheetId}_${rowId}"></div><div class="qr-code-text">${code}</div>`;
                 setTimeout(() => generateQRCode(`qrInline${sheetId}_${rowId}`, code), 100);
@@ -3778,6 +3769,14 @@ function calculateRowLDTD(sheetId, rowIndex) {
                     });
                 });
             });
+            [2, 3].forEach(i => {
+                (st.extras && st.extras[i] || []).filter(e => e.name).forEach(e => {
+                    const tr = slipRows(`productRows${i}`).find(r => !r.querySelector('input[id^="prod"]').value);
+                    if (!tr) return;
+                    tr.querySelector('input[id^="prod"]').value = e.name;
+                    tr.querySelector('input[id^="amount"]').value = parseInt(e.qty) || 1;
+                });
+            });
             [0, 1, 2, 3].forEach(i => {
                 const tb = document.getElementById(`extraRows${i}`); if (!tb) return;
                 tb.innerHTML = '';
@@ -3830,8 +3829,27 @@ function calculateRowLDTD(sheetId, rowIndex) {
             resetSlip();
         }
 
+        // --- automatické mazání starých záznamů (výchozí: zapnuto) ---
+        const ARCH_DAYS = 14;
+        function archAutoDelete() { try { return localStorage.getItem('archAutoDelete') !== '0'; } catch (e) { return true; } }
+        function setArchAutoDelete(on) {
+            if (on && !confirm(`Záznamy starší než ${ARCH_DAYS} dní se z archivu hned smažou. Zapnout?`)) {
+                document.getElementById('archAuto').checked = false; return;
+            }
+            try { localStorage.setItem('archAutoDelete', on ? '1' : '0'); } catch (e) {}
+            renderArchive();
+        }
+        async function purgeArchive(items) {
+            if (!archAutoDelete()) return items;
+            const limit = Date.now() - ARCH_DAYS * 86400000;
+            const keep = items.filter(x => { const t = Date.parse(x.savedAt); return isNaN(t) || t >= limit; });
+            if (keep.length !== items.length) await storeArchive(keep);
+            return keep;
+        }
+
         // --- úložiště archivu: archive.json vedle database.json (Electron) / localStorage (prohlížeč) ---
-        async function loadArchive() {
+        async function loadArchive() { return purgeArchive(await readArchive()); }
+        async function readArchive() {
             try {
                 if (window.electronAPI && window.electronAPI.loadArchive) {
                     const r = await window.electronAPI.loadArchive();
@@ -3931,6 +3949,8 @@ function calculateRowLDTD(sheetId, rowIndex) {
             renderArchive();
         }
         window.addEventListener('load', () => {
+            document.getElementById('archAuto').checked = archAutoDelete();
+            loadArchive();   // při startu uklidí staré záznamy
             INITIAL_ROWS[0] = slipRows('dataRows0').length; INITIAL_ROWS[1] = slipRows('dataRows1').length;
             lastSavedJson = JSON.stringify(collectSlip());
             // logo je přilepené vpravo nahoře – lišta se mu vyhne
@@ -3956,13 +3976,25 @@ function calculateRowLDTD(sheetId, rowIndex) {
         // ===== Kusové položky / služby (frézování, panty, šikmý řez…) – ve všech sekcích =====
         // Seznam služeb je v databázi (services.items) a propsán i do products => nabízí se všude.
         function serviceItems() { return (services && Array.isArray(services.items)) ? services.items : []; }
+        function isService(name) { const k = normKey(name || ''); return !!k && serviceItems().some(x => normKey(x.name) === k); }
+        // Celé kusy: nabídka materiálů + služeb
+        function wholeData() {
+            const o = Object.assign({}, materials);
+            serviceItems().forEach(it => { const c = serviceCode(it.name); if (it.name && c && !o[normKey(it.name)]) o[normKey(it.name)] = c; });
+            return o;
+        }
         function mergeServicesIntoProducts() {
-            serviceItems().forEach(it => { if (it && it.name && it.code) products[normKey(it.name)] = String(it.code); });
+            serviceItems().forEach(it => {
+                if (!it || !it.name) return;
+                const k = normKey(it.name);
+                if (products[k]) it.code = String(products[k]);      // platí kód z databáze
+                else if (it.code) products[k] = String(it.code);     // ve staré DB chybí -> doplnit
+            });
         }
         function serviceCode(name) {
             const k = normKey(name);
             const it = serviceItems().find(x => normKey(x.name) === k);
-            return it ? String(it.code || '') : (products[k] || products[name] || '');
+            return String(products[k] || products[name] || (it && it.code) || '');
         }
         function refreshExtraList() {
             let dl = document.getElementById('extraProducts');
@@ -4051,7 +4083,8 @@ function calculateRowLDTD(sheetId, rowIndex) {
             services.items = Array.from(tb.children).map(tr => {
                 const i = tr.querySelectorAll('input'); return { name: i[0].value.trim(), code: i[1].value.trim() };
             }).filter(x => x.name);
-            mergeServicesIntoProducts(); refreshExtraList();
+            serviceItems().forEach(it => { if (it.code) products[normKey(it.name)] = String(it.code); });
+            refreshExtraList();
         }
         function addServiceRow() {
             if (!services.items) services.items = [];
@@ -4241,10 +4274,10 @@ function pdfAccent() {
 }
 
 // Číslo → "N bm", text (např. "2 ks") zůstane tak, jak je
-function pdfFmtAmount(v) {
+function pdfFmtAmount(v, name) {
     const raw = String(v == null ? '' : v).trim();
     const t = raw.replace(',', '.');
-    return /^\d*\.?\d+$/.test(t) ? `${t} bm` : raw;
+    return /^\d*\.?\d+$/.test(t) ? `${t} ${isService(name) ? 'ks' : 'bm'}` : raw;
 }
 
 function pdfText(doc, str, x, y, opts) {
@@ -4628,7 +4661,7 @@ function pdfProductSheet(sheetId, title, fileBase, amountHead, fmt) {
             doc.setTextColor(40, 40, 40);
             pdfCellText(doc, product, 11, y, rh, 112, 12.5, true);
             doc.setFont(PDF_FONT, 'bold'); doc.setFontSize(13);
-            pdfText(doc, fmt(amount), 138, y + rh / 2 + 1.8, { align: 'center' });
+            pdfText(doc, fmt(amount, product), 138, y + rh / 2 + 1.8, { align: 'center' });
             doc.setFont(PDF_FONT, 'normal');
             pdfCellText(doc, note, 158, y, rh, 43, 11, false);
             y += rh;
