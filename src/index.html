@@ -2376,15 +2376,12 @@ tbody tr:nth-child(even) td{background:transparent;}
                     <p style="color:#888;font-size:0.82em;margin:4px 0 0;">Relativní cesta od EXE, nebo absolutní. Prázdné = zobrazí se název firmy.</p>
                 </div>
 
-                <!-- Složka databáze - pouze Linux -->
-                <div id="cfg-dbpath-section" style="display:none;border-top:1px solid #e0e0e0;padding-top:18px;margin-top:4px;">
-                    <label style="display:block;font-weight:600;margin-bottom:6px;">🗄️ Složka pro databázi <span style="font-weight:400;color:#888;">(pouze Linux)</span></label>
-                    <div style="display:flex;gap:8px;align-items:center;">
-                        <input type="text" id="cfg-dbPath" placeholder="Výchozí: ~/.local/share/pruvodka-zbozi/"
-                            style="flex:1;padding:9px 12px;border:1px solid #ccc;border-radius:5px;font-size:1em;font-family:monospace;">
-                        <button onclick="chooseDbDir()" style="background:#6c757d;color:white;border:none;border-radius:5px;padding:9px 14px;font-size:1em;cursor:pointer;">📂 Vybrat</button>
-                    </div>
-                    <p style="color:#888;font-size:0.82em;margin:4px 0 0;">Složka kde se uloží <code>database.json</code>. Prázdné = výchozí umístění. Změna se projeví po restartu.</p>
+                <div id="dbdir-section" style="display:none;border-top:1px solid #8884;padding-top:18px;margin-top:18px;">
+                    <label style="display:block;font-weight:600;margin-bottom:6px;">🗄️ Umístění databáze</label>
+                    <div id="dbdir-path" style="font-family:monospace;word-break:break-all;margin-bottom:8px;"></div>
+                    <button onclick="changeDbDir(false)" style="background:#6c757d;color:white;border:none;border-radius:5px;padding:9px 14px;font-size:1em;cursor:pointer;">📂 Změnit složku…</button>
+                    <button id="dbdir-default" onclick="changeDbDir(true)" style="background:#6c757d;color:white;border:none;border-radius:5px;padding:9px 14px;font-size:1em;cursor:pointer;">↩️ Výchozí</button>
+                    <p style="opacity:.7;font-size:0.82em;margin:6px 0 0;">Do prázdné složky se zkopírují současná data. Pokud tam database.json už je, použije se ten.</p>
                 </div>
 
                 <div style="display:flex;gap:12px;margin-top:8px;">
@@ -4775,6 +4772,22 @@ function addLogoToPdf(doc) {
             }
         }
 
+        // ===== UMÍSTĚNÍ DATABÁZE =====
+        async function showDbDir() {
+            if (!window.electronAPI || !window.electronAPI.getDbDir) return;
+            const info = await window.electronAPI.getDbDir();
+            if (!info.supported) return;
+            document.getElementById('dbdir-section').style.display = 'block';
+            document.getElementById('dbdir-path').textContent = info.dir;
+            document.getElementById('dbdir-default').style.display = info.custom ? '' : 'none';
+        }
+        async function changeDbDir(toDefault) {
+            if (!confirm('Po změně se aplikace znovu načte. Neuložená průvodka a neuložené úpravy databáze se ztratí. Pokračovat?')) return;
+            const r = await window.electronAPI.changeDbDir(toDefault);
+            if (!r.success && !r.cancelled) alert('Chyba: ' + r.error);
+        }
+        showDbDir();
+
         // ===== NASTAVENÍ =====
         function loadConfigToForm() {
             const cfg = window._appConfig || {};
@@ -4783,28 +4796,12 @@ function addLogoToPdf(doc) {
             const colorEl = document.getElementById('cfg-primaryColor');
             const colorHexEl = document.getElementById('cfg-primaryColorHex');
             const logoEl = document.getElementById('cfg-logoPath');
-            const dbPathEl = document.getElementById('cfg-dbPath');
             if (nameEl) nameEl.value = cfg.companyName || '';
             if (titleEl) titleEl.value = cfg.windowTitle || '';
             const color = cfg.primaryColor || '#2563eb';
             if (colorEl) colorEl.value = color;
             if (colorHexEl) colorHexEl.value = color;
             if (logoEl) logoEl.value = cfg.logoPath || '';
-            if (dbPathEl) dbPathEl.value = cfg.dbPath || '';
-            // Zobraz sekci pro cestu k DB jen na Linuxu
-            const dbSection = document.getElementById('cfg-dbpath-section');
-            if (dbSection && window.electronAPI && window.electronAPI.isLinux && window.electronAPI.isLinux()) {
-                dbSection.style.display = 'block';
-            }
-        }
-
-        async function chooseDbDir() {
-            if (!window.electronAPI || !window.electronAPI.chooseDbDir) return;
-            const result = await window.electronAPI.chooseDbDir();
-            if (result && result.success && result.dir) {
-                const el = document.getElementById('cfg-dbPath');
-                if (el) el.value = result.dir;
-            }
         }
 
         async function saveConfig() {
@@ -4812,21 +4809,18 @@ function addLogoToPdf(doc) {
                 showCfgStatus('error', '⚠️ Ukládání konfigurace není dostupné (pouze v Electron verzi).');
                 return;
             }
-            const dbPathEl = document.getElementById('cfg-dbPath');
             const cfg = {
                 companyName: document.getElementById('cfg-companyName').value.trim() || 'Průvodka zboží',
                 windowTitle: document.getElementById('cfg-windowTitle').value.trim() || '',
                 primaryColor: document.getElementById('cfg-primaryColorHex').value.trim() || '#2563eb',
-                logoPath: document.getElementById('cfg-logoPath').value.trim() || null,
-                dbPath: dbPathEl ? (dbPathEl.value.trim() || null) : null
+                logoPath: document.getElementById('cfg-logoPath').value.trim() || null
             };
             if (!cfg.windowTitle) cfg.windowTitle = cfg.companyName;
             const result = await window.electronAPI.saveConfig(cfg);
             if (result && result.success) {
                 window._appConfig = { ...window._appConfig, ...cfg, logoDataUri: result.logoDataUri };
                 await applyConfig(cfg);
-                const dbNote = cfg.dbPath ? ' Nová složka databáze se projeví po restartu.' : '';
-                showCfgStatus('success', '✅ Nastavení uloženo. Změny jsou ihned aktivní.' + dbNote);
+                showCfgStatus('success', '✅ Nastavení uloženo. Změny jsou ihned aktivní.');
             } else {
                 showCfgStatus('error', '❌ Chyba při ukládání: ' + (result && result.error ? result.error : 'Neznámá chyba'));
             }
