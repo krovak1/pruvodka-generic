@@ -7,6 +7,7 @@
     <!-- Electron IPC bridge je injektován přes preload.js -->
     <script src="lib/qrcode.min.js"></script>
     <script src="lib/jspdf.umd.min.js"></script>
+    <script src="lib/pdf-fonts.js"></script>
     <style>
         :root {
           --primary-color: #2563eb;
@@ -3643,7 +3644,7 @@ function calculateRowLDTD(sheetId, rowIndex) {
             
             // Text
             doc.setFontSize(isHeader ? 10 : 9);
-            doc.setFont(undefined, isBold || isHeader ? 'bold' : 'normal');
+            doc.setFont(PDF_FONT, isBold || isHeader ? 'bold' : 'normal');
             doc.setTextColor(isHeader ? 255 : 0);
             
             columns.forEach((col, idx) => {
@@ -3666,6 +3667,7 @@ function calculateRowLDTD(sheetId, rowIndex) {
     // Funkce pro odstranění diakritiky z českých znaků
     function removeDiacritics(text) {
         if (!text) return text;
+        if (PDF_FONT_OK) return String(text);   // vlastní font s češtinou – diakritika zůstává
         const diacriticsMap = {
             'á': 'a', 'č': 'c', 'ď': 'd', 'é': 'e', 'ě': 'e', 'í': 'i',
             'ň': 'n', 'ó': 'o', 'ř': 'r', 'š': 's', 'ť': 't', 'ú': 'u',
@@ -3676,6 +3678,21 @@ function calculateRowLDTD(sheetId, rowIndex) {
         };
         return text.toString().replace(/[áčďéěíňóřšťúůýžÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ]/g, match => diacriticsMap[match] || match);
     }
+
+// ===================== Font s českou diakritikou =====================
+var PDF_FONT = 'helvetica', PDF_FONT_OK = false;
+function pdfRegisterFonts(doc) {
+    try {
+        if (window.PDF_FONT_DATA) {
+            doc.addFileToVFS('DejaVuSansCondensed.ttf', window.PDF_FONT_DATA.normal);
+            doc.addFileToVFS('DejaVuSansCondensed-Bold.ttf', window.PDF_FONT_DATA.bold);
+            doc.addFont('DejaVuSansCondensed.ttf', 'DejaVu', 'normal');
+            doc.addFont('DejaVuSansCondensed-Bold.ttf', 'DejaVu', 'bold');
+            PDF_FONT = 'DejaVu'; PDF_FONT_OK = true;
+        }
+    } catch (e) { PDF_FONT = 'helvetica'; PDF_FONT_OK = false; }
+    doc.setFont(PDF_FONT, 'normal');
+}
 
 // ===================== PDF – rozvržení jako v Android verzi =====================
 // Velké písmo, využití celé šířky stránky (okraje 8 mm), velké QR kódy.
@@ -3722,7 +3739,7 @@ function pdfNow() {
 function pdfHeader(doc, title, t) {
     const acc = pdfAccent();
     addLogoToPdf(doc);
-    doc.setFont(undefined, 'bold');
+    doc.setFont(PDF_FONT, 'bold');
     doc.setFontSize(28);
     doc.setTextColor(40, 40, 40);
     pdfText(doc, 'PRŮVODKA ZBOŽÍ', 105, 26, { align: 'center' });
@@ -3735,7 +3752,7 @@ function pdfHeader(doc, title, t) {
     doc.setLineWidth(1);
     doc.line(PDF_X0, 40, PDF_X1, 40);
 
-    doc.setFont(undefined, 'normal');
+    doc.setFont(PDF_FONT, 'normal');
     doc.setFontSize(13);
     doc.setTextColor(70, 70, 70);
     pdfText(doc, `Datum: ${t.dateStr}`, PDF_X0 + 2, 50);
@@ -3744,7 +3761,7 @@ function pdfHeader(doc, title, t) {
 }
 
 function pdfSectionTitle(doc, y, text) {
-    doc.setFont(undefined, 'bold');
+    doc.setFont(PDF_FONT, 'bold');
     doc.setFontSize(15);
     doc.setTextColor(40, 40, 40);
     pdfText(doc, text, PDF_X0 + 2, y);
@@ -3757,7 +3774,7 @@ function pdfTableHead(doc, y, cols) {
     const h = 13;
     doc.setFillColor(...acc);
     doc.rect(PDF_X0, y, PDF_W, h, 'F');
-    doc.setFont(undefined, 'bold');
+    doc.setFont(PDF_FONT, 'bold');
     doc.setFontSize(11.5);
     doc.setTextColor(255, 255, 255);
     cols.forEach(c => {
@@ -3785,7 +3802,7 @@ function pdfRowBg(doc, y, h, idx) {
 
 // Text s max. 2 řádky (zalamuje místo oříznutí), svisle na střed řádku
 function pdfCellText(doc, str, x, y, h, maxW, size, bold) {
-    doc.setFont(undefined, bold ? 'bold' : 'normal');
+    doc.setFont(PDF_FONT, bold ? 'bold' : 'normal');
     doc.setFontSize(size);
     const lines = doc.splitTextToSize(removeDiacritics(String(str || '')), maxW).slice(0, 2);
     if (lines.length === 1) {
@@ -3804,7 +3821,7 @@ function pdfTotalsBar(doc, y) {
     doc.setLineWidth(0.7);
     doc.line(PDF_X0, y, PDF_X1, y);
     doc.line(PDF_X0, y + 11, PDF_X1, y + 11);
-    doc.setFont(undefined, 'bold');
+    doc.setFont(PDF_FONT, 'bold');
     doc.setFontSize(13);
     doc.setTextColor(40, 40, 40);
     return y + 7.6;
@@ -3838,7 +3855,7 @@ function pdfQrSection(doc, y, sheetId) {
 
     doc.setFillColor(...acc);
     doc.rect(PDF_X0, y, PDF_W, 12, 'F');
-    doc.setFont(undefined, 'bold');
+    doc.setFont(PDF_FONT, 'bold');
     doc.setFontSize(17);
     doc.setTextColor(255, 255, 255);
     pdfText(doc, 'PRO POKLADNU - NASKENUJTE QR KÓDY', 105, y + 8.2, { align: 'center' });
@@ -3863,7 +3880,7 @@ function pdfQrSection(doc, y, sheetId) {
         const code = item.querySelector('.code').textContent;
         const amount = item.querySelector('.amount').textContent;
 
-        doc.setFont(undefined, 'bold');
+        doc.setFont(PDF_FONT, 'bold');
         doc.setFontSize(10.5 * Math.max(k, 0.85));
         doc.setTextColor(40, 40, 40);
         const lines = doc.splitTextToSize(removeDiacritics(label), tw).slice(0, 2);
@@ -3873,7 +3890,7 @@ function pdfQrSection(doc, y, sheetId) {
         doc.setTextColor(0, 0, 0);
         pdfText(doc, `Kód: ${code}`, tx, y + 19 * k);
 
-        doc.setFont(undefined, 'bold');
+        doc.setFont(PDF_FONT, 'bold');
         doc.setTextColor(200, 0, 0);
         pdfFit(doc, amount, tw, 15 * Math.max(k, 0.85), 9);
         pdfText(doc, amount, tx, y + 29.5 * k);
@@ -3892,7 +3909,7 @@ function pdfFooter(doc, t) {
         doc.setLineWidth(0.3);
         doc.line(PDF_X0, 283, PDF_X1, 283);
         doc.setFontSize(10);
-        doc.setFont(undefined, 'normal');
+        doc.setFont(PDF_FONT, 'normal');
         doc.setTextColor(120, 120, 120);
         pdfText(doc, `Vygenerováno: ${t.dateStr} v ${t.timeStr}`, PDF_X0, 289);
         pdfText(doc, 'Podpis: ___________________________', 108, 289);
@@ -3916,7 +3933,7 @@ function pdfEdgeDiagram(doc, cx, y, rh, e) {
     if (e.D) doc.line(x, yy, x, yy + h);
     doc.setFontSize(6.5);
     doc.setTextColor(100, 100, 100);
-    doc.setFont(undefined, 'bold');
+    doc.setFont(PDF_FONT, 'bold');
     doc.text('A', cx, yy + h + 3, { align: 'center' });
     doc.text('B', x + w + 1.2, yy + h / 2 + 1);
     doc.text('C', cx, yy - 1, { align: 'center' });
@@ -3927,7 +3944,7 @@ function pdfEdgeDiagram(doc, cx, y, rh, e) {
 function generatePDF(sheetId) {
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF();
-    doc.setFont('helvetica');
+    pdfRegisterFonts(doc);
     const isLDTD = sheetId === 1;
     const title = isLDTD ? 'LDTD s ABS hranou' : 'OSB / DTD';
     const t = pdfNow();
@@ -3973,12 +3990,12 @@ function generatePDF(sheetId) {
 
             pdfRowBg(doc, y, rh, idx);
             doc.setTextColor(40, 40, 40);
-            doc.setFont(undefined, 'bold'); doc.setFontSize(12.5);
+            doc.setFont(PDF_FONT, 'bold'); doc.setFontSize(12.5);
             pdfText(doc, ks.toString(), 11, y + rh / 2 + 1.8);
 
             if (isLDTD) {
                 pdfCellText(doc, material, 21, y, rh, 58, 11.5, true);
-                doc.setFont(undefined, 'normal'); doc.setFontSize(12);
+                doc.setFont(PDF_FONT, 'normal'); doc.setFontSize(12);
                 pdfText(doc, d1, 84, y + rh / 2 + 1.8, { align: 'center' });
                 pdfText(doc, d2, 102, y + rh / 2 + 1.8, { align: 'center' });
                 pdfText(doc, m2, 119, y + rh / 2 + 1.8, { align: 'center' });
@@ -3987,11 +4004,11 @@ function generatePDF(sheetId) {
                 const cb = row.querySelectorAll('input[type="checkbox"]');
                 pdfEdgeDiagram(doc, 177.5, y, rh, { A: cb[0]?.checked, B: cb[1]?.checked, C: cb[2]?.checked, D: cb[3]?.checked });
                 doc.setTextColor(40, 40, 40);
-                doc.setFont(undefined, 'normal'); doc.setFontSize(12);
+                doc.setFont(PDF_FONT, 'normal'); doc.setFontSize(12);
                 pdfText(doc, inputs[4]?.value || '', 200, y + rh / 2 + 1.8, { align: 'right' });
             } else {
                 pdfCellText(doc, material, 24, y, rh, 98, 12.5, true);
-                doc.setFont(undefined, 'normal'); doc.setFontSize(12.5);
+                doc.setFont(PDF_FONT, 'normal'); doc.setFontSize(12.5);
                 pdfText(doc, d1, 128, y + rh / 2 + 1.8, { align: 'center' });
                 pdfText(doc, d2, 154, y + rh / 2 + 1.8, { align: 'center' });
                 pdfText(doc, m2, 182, y + rh / 2 + 1.8, { align: 'center' });
@@ -4025,7 +4042,7 @@ function generatePDF(sheetId) {
 function pdfProductSheet(sheetId, title, fileBase, amountHead, fmt) {
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF();
-    doc.setFont('helvetica');
+    pdfRegisterFonts(doc);
     const t = pdfNow();
     const tbody = document.getElementById(`productRows${sheetId}`);
     const cols = [
@@ -4058,9 +4075,9 @@ function pdfProductSheet(sheetId, title, fileBase, amountHead, fmt) {
             pdfRowBg(doc, y, rh, idx);
             doc.setTextColor(40, 40, 40);
             pdfCellText(doc, product, 11, y, rh, 112, 12.5, true);
-            doc.setFont(undefined, 'bold'); doc.setFontSize(13);
+            doc.setFont(PDF_FONT, 'bold'); doc.setFontSize(13);
             pdfText(doc, fmt(amount), 138, y + rh / 2 + 1.8, { align: 'center' });
-            doc.setFont(undefined, 'normal');
+            doc.setFont(PDF_FONT, 'normal');
             pdfCellText(doc, note, 158, y, rh, 43, 11, false);
             y += rh;
             idx++;
