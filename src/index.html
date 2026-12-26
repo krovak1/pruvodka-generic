@@ -660,9 +660,21 @@ tbody tr:nth-child(even) td{background:transparent;}
 .topbar .tb-cust{flex:1;min-width:200px;display:flex;gap:6px;align-items:center;color:var(--text,#222);font-size:14px;}
 .topbar .tb-cust input{flex:1;padding:7px 10px;border:1px solid var(--border,#ccc);border-radius:8px;background:var(--card,#fff);color:var(--text,#222);}
 .topbar .tb-state{font-size:12px;color:var(--muted,#777);}
-.arch-item{display:flex;gap:10px;align-items:center;padding:10px 12px;margin:6px 0;border-radius:10px;background:var(--soft,#f6f6f6);border:1px solid var(--border,#ddd);}
-.arch-item .ai-main{flex:1;min-width:0;} .arch-item .ai-t{font-weight:700;color:var(--text,#222);} .arch-item .ai-s{font-size:12px;color:var(--muted,#777);}
-.arch-item button{border:none;border-radius:8px;padding:6px 12px;color:#fff;cursor:pointer;}
+#archList{max-width:960px;margin:14px auto 0;}
+#archSearch{display:block;margin:0 auto;text-align:left;box-sizing:border-box;}
+.arch-day{margin:18px 4px 8px;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted,#777);}
+.arch-item{display:flex;gap:14px;align-items:center;padding:12px 14px;margin:0 0 8px;border-radius:12px;background:var(--card,#fff);border:1px solid var(--border,#ddd);border-left:5px solid var(--accent,#4a90e2);}
+.arch-item:hover{background:var(--soft,#f6f6f6);}
+.arch-item .ai-av{flex:0 0 42px;height:42px;border-radius:50%;background:var(--sel,#e8eefc);color:var(--text,#222);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:17px;}
+.arch-item .ai-main{flex:1;min-width:0;text-align:left;}
+.arch-item .ai-t{font-weight:700;font-size:16px;color:var(--text,#222);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.arch-item .ai-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:5px;}
+.arch-item .ai-chip{font-size:12px;padding:2px 9px;border-radius:10px;background:var(--soft,#f0f0f0);border:1px solid var(--border,#ddd);color:var(--muted,#666);}
+.arch-item .ai-time{font-size:13px;color:var(--muted,#777);white-space:nowrap;}
+.arch-item .ai-act{display:flex;gap:6px;}
+.arch-item button{border:1px solid var(--border,#ddd);border-radius:8px;padding:8px 13px;background:var(--card,#fff);color:var(--text,#222);font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;}
+.arch-item button.ai-open{background:var(--accent,#4a90e2);border-color:var(--accent,#4a90e2);color:#fff;}
+.arch-item button.ai-del:hover{background:var(--bad,#c0392b);border-color:var(--bad,#c0392b);color:#fff;}
     </style>
 </head>
 <body>
@@ -3856,25 +3868,46 @@ function calculateRowLDTD(sheetId, rowIndex) {
             return true;
         }
         function fmtDt(iso) { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString('cs-CZ'); }
+        function archDay(iso) {
+            const d = new Date(iso); if (isNaN(d)) return 'Bez data';
+            const day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+            const diff = Math.round((day(new Date()) - day(d)) / 86400000);
+            if (diff === 0) return 'Dnes';
+            if (diff === 1) return 'Včera';
+            return d.toLocaleDateString('cs-CZ', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+        }
+        function archEl(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
         async function renderArchive() {
             const list = document.getElementById('archList'); if (!list) return;
             const q = ((document.getElementById('archSearch') || {}).value || '').toLowerCase();
-            const items = (await loadArchive()).filter(x => !q || (x.title || '').toLowerCase().includes(q) || (x.summary || '').toLowerCase().includes(q));
-            list.innerHTML = items.length ? '' : '<p style="color:var(--muted,#777)">Archiv je prázdný.</p>';
+            const items = (await loadArchive())
+                .filter(x => !q || (x.title || '').toLowerCase().includes(q) || (x.summary || '').toLowerCase().includes(q))
+                .sort((a, b) => String(b.savedAt || '').localeCompare(String(a.savedAt || '')));
+            list.innerHTML = '';
+            if (!items.length) list.appendChild(archEl('p', '', q ? 'Nic nenalezeno.' : 'Archiv je prázdný.'));
+            let lastDay = '';
             items.forEach(it => {
-                const d = document.createElement('div'); d.className = 'arch-item';
-                d.innerHTML = `<div class="ai-main"><div class="ai-t"></div><div class="ai-s"></div></div>
-                    <button style="background:var(--accent2,#4a90e2)" onclick="openArchived('${it.id}')">📂 Otevřít</button>
-                    <button style="background:var(--bad,#c0392b)" onclick="deleteArchived('${it.id}')">🗑️</button>`;
-                d.querySelector('.ai-t').textContent = it.title || 'Bez názvu';
-                d.querySelector('.ai-s').textContent = `${fmtDt(it.savedAt)} · ${it.summary || ''}`;
-                (it.pdfs || []).slice(-3).forEach(pf => {
-                    const b = document.createElement('button');
-                    b.style.background = 'var(--accent, #FF6600)'; b.textContent = '📄 ' + (pf.name || 'PDF');
-                    b.title = pf.path || ''; b.onclick = () => openArchivedPdf(pf.path);
-                    d.insertBefore(b, d.children[1]);
-                });
-                list.appendChild(d);
+                const day = archDay(it.savedAt);
+                if (day !== lastDay) { list.appendChild(archEl('div', 'arch-day', day)); lastDay = day; }
+                const row = archEl('div', 'arch-item');
+                const title = it.title || 'Bez názvu';
+                row.appendChild(archEl('div', 'ai-av', title.startsWith('Bez ') ? '?' : title.charAt(0).toUpperCase()));
+                const main = archEl('div', 'ai-main');
+                main.appendChild(archEl('div', 'ai-t', title.startsWith('Bez zákazníka') ? 'Bez zákazníka' : title));
+                const chips = archEl('div', 'ai-chips');
+                String(it.summary || '').split(' | ').filter(Boolean).forEach(t => chips.appendChild(archEl('span', 'ai-chip', t)));
+                main.appendChild(chips);
+                row.appendChild(main);
+                const d = new Date(it.savedAt);
+                row.appendChild(archEl('div', 'ai-time', isNaN(d) ? '' : d.toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' })));
+                const act = archEl('div', 'ai-act');
+                const btn = (cls, text, tip, fn) => { const b = archEl('button', cls, text); b.title = tip; b.onclick = fn; act.appendChild(b); };
+                btn('ai-open', '📂 Otevřít', 'Načíst průvodku zpět do formuláře', () => openArchived(it.id));
+                const pdf = (it.pdfs || [])[(it.pdfs || []).length - 1];
+                if (pdf) btn('', '📄 PDF', pdf.name || '', () => openArchivedPdf(pdf.path));
+                btn('ai-del', '🗑️', 'Smazat z archivu', () => deleteArchived(it.id));
+                row.appendChild(act);
+                list.appendChild(row);
             });
             const info = document.getElementById('archInfo');
             if (info) info.textContent = window.__archPath ? 'Soubor archivu: ' + window.__archPath : '';
