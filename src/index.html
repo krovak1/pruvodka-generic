@@ -3811,16 +3811,18 @@ function calculateRowLDTD(sheetId, rowIndex) {
             }
             try { localStorage.setItem('pruvodka_archive', json); return true; } catch (e) { alert('Nelze uložit archiv: ' + e.message); return false; }
         }
-        async function saveSlip(silent) {
+        async function saveSlip(silent, pdfInfo) {
             const st = collectSlip();
-            if (!slipHasContent(st)) { alert('Průvodka je prázdná – není co uložit.'); return false; }
+            if (!slipHasContent(st)) { if (!pdfInfo) alert('Průvodka je prázdná – není co uložit.'); return false; }
             const items = await loadArchive();
             const now = new Date().toISOString();
             let title = st.customer.trim();
+            if (!title && pdfInfo) title = 'Bez zákazníka – ' + fmtDt(now);
             if (!title) { title = prompt('Název / zákazník pro archiv:', '') || ''; title = title.trim(); if (!title) title = 'Bez názvu'; document.getElementById('slipCustomer').value = title === 'Bez názvu' ? '' : title; st.customer = title === 'Bez názvu' ? '' : title; }
-            const entry = { id: currentSlipId || ('s' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)), savedAt: now, title, summary: slipSummary(), data: st };
+            const entry = { id: currentSlipId || ('s' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)), savedAt: now, title, summary: slipSummary(), data: st, pdfs: [] };
             const idx = items.findIndex(x => x.id === entry.id);
-            if (idx >= 0) { entry.createdAt = items[idx].createdAt || items[idx].savedAt; items[idx] = entry; } else { entry.createdAt = now; items.unshift(entry); }
+            if (idx >= 0) { entry.createdAt = items[idx].createdAt || items[idx].savedAt; entry.pdfs = items[idx].pdfs || []; items[idx] = entry; } else { entry.createdAt = now; items.unshift(entry); }
+            if (pdfInfo) entry.pdfs.push(pdfInfo);
             if (!(await storeArchive(items))) return false;
             currentSlipId = entry.id; lastSavedJson = JSON.stringify(collectSlip()); markDirty();
             if (!silent) alert('✅ Průvodka uložena do archivu.');
@@ -3839,10 +3841,22 @@ function calculateRowLDTD(sheetId, rowIndex) {
                     <button style="background:var(--bad,#c0392b)" onclick="deleteArchived('${it.id}')">🗑️</button>`;
                 d.querySelector('.ai-t').textContent = it.title || 'Bez názvu';
                 d.querySelector('.ai-s').textContent = `${fmtDt(it.savedAt)} · ${it.summary || ''}`;
+                (it.pdfs || []).slice(-3).forEach(pf => {
+                    const b = document.createElement('button');
+                    b.style.background = 'var(--accent, #FF6600)'; b.textContent = '📄 ' + (pf.name || 'PDF');
+                    b.title = pf.path || ''; b.onclick = () => openArchivedPdf(pf.path);
+                    d.insertBefore(b, d.children[1]);
+                });
                 list.appendChild(d);
             });
             const info = document.getElementById('archInfo');
             if (info) info.textContent = window.__archPath ? 'Soubor archivu: ' + window.__archPath : '';
+        }
+        async function openArchivedPdf(path) {
+            if (window.electronAPI && window.electronAPI.openPath) {
+                const r = await window.electronAPI.openPath(path);
+                if (!r.success) alert('PDF se nepodařilo otevřít (soubor mohl být přesunut nebo smazán):\n' + path);
+            }
         }
         async function openArchived(id) {
             const st = collectSlip();
@@ -4803,6 +4817,9 @@ async function savePdfElectron(doc, fileName) {
         const result = await window.electronAPI.savePdfAndOpen(base64, fileName);
         if (!result.success && !result.cancelled) {
             alert('Chyba při ukládání PDF: ' + (result.error || 'Neznámá chyba'));
+        } else if (result.success) {
+            // PDF se uložilo do Stažených souborů a otevřelo – zároveň ho zapíšeme do archivu průvodek
+            try { await saveSlip(true, { name: fileName, path: result.path, at: new Date().toISOString() }); } catch (e) { console.error(e); }
         }
     } else {
         // Prohlížeč: klasické stažení + otevření v nové záložce

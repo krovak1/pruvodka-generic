@@ -220,6 +220,16 @@ app.whenReady().then(() => {
     }
   });
 
+  // IPC: otevře dříve uložené PDF (z archivu)
+  ipcMain.handle('pdf:open', async (_event, filePath) => {
+    const { shell } = require('electron');
+    try {
+      if (!filePath || !fs.existsSync(filePath)) return { success: false, error: 'Soubor neexistuje' };
+      const err = await shell.openPath(filePath);
+      return err ? { success: false, error: err } : { success: true };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
   // IPC: Archiv průvodek – samostatný soubor archive.json vedle database.json
   // (database.json zůstává beze změny a kompatibilní)
   const getArchivePath = () => path.join(path.dirname(getDbPath()), 'archive.json');
