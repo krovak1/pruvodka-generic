@@ -77,6 +77,29 @@ function getLogoDataUri(config) {
   }
 }
 
+// database.json zůstává v původním formátu (materials, absEdges, products).
+// Vše nové (služby) se ukládá zvlášť do databaseprace.json ve stejné složce.
+const getExtraPath = (dbPath) => path.join(path.dirname(dbPath), 'databaseprace.json');
+
+function readDb(dbPath) {
+  const data = JSON.parse(fs.readFileSync(dbPath, 'utf-8'));
+  const extra = getExtraPath(dbPath);
+  if (fs.existsSync(extra)) {
+    try {
+      const x = JSON.parse(fs.readFileSync(extra, 'utf-8'));
+      if (x.services && !data.services) data.services = x.services;
+    } catch (e) { console.error('Chyba čtení databaseprace.json:', e.message); }
+  }
+  return data;
+}
+
+function writeDb(dbPath, jsonString) {
+  const { services, ...base } = JSON.parse(jsonString);
+  fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+  fs.writeFileSync(dbPath, JSON.stringify(base, null, 2), 'utf-8');
+  if (services) fs.writeFileSync(getExtraPath(dbPath), JSON.stringify({ services }, null, 2), 'utf-8');
+}
+
 function createWindow(config) {
   const win = new BrowserWindow({
     width: 1400,
@@ -182,8 +205,7 @@ app.whenReady().then(() => {
       const dataDir = path.dirname(dbPath);
       if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
       if (!fs.existsSync(dbPath)) return { success: false, path: dbPath };
-      const raw = fs.readFileSync(dbPath, 'utf-8');
-      const data = JSON.parse(raw);
+      const data = readDb(dbPath);
       return { success: true, data, path: dbPath };
     } catch (err) {
       return { success: false, error: err.message, path: dbPath };
@@ -196,7 +218,7 @@ app.whenReady().then(() => {
     try {
       const dataDir = path.dirname(dbPath);
       if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
-      fs.writeFileSync(dbPath, jsonString, 'utf-8');
+      writeDb(dbPath, jsonString);
       return { success: true, path: dbPath };
     } catch (err) {
       return { success: false, error: err.message };
@@ -212,8 +234,7 @@ app.whenReady().then(() => {
     });
     if (canceled || filePaths.length === 0) return { success: false, cancelled: true };
     try {
-      const raw = fs.readFileSync(filePaths[0], 'utf-8');
-      const data = JSON.parse(raw);
+      const data = readDb(filePaths[0]);
       return { success: true, data, path: filePaths[0] };
     } catch (err) {
       return { success: false, error: err.message };
