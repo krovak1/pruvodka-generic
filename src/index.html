@@ -444,64 +444,39 @@
 }
 
 .edge-diagram-mini {
-    width: 60px;
-    height: 40px;
-    background: #fff;
-    border: 1px dashed #bbb;
+    width: 64px;
+    height: 44px;
+    background: #f2f2f2;
+    border: 1px solid #bbb;
+    box-sizing: border-box;
     position: relative;
-    margin-top: 4px;
+    margin: 14px 12px;
+    transition: width .15s, height .15s;
 }
-
-.edge-diagram-mini.edge-a {
-    border-bottom: 3px solid #000;
-}
-
-.edge-diagram-mini.edge-b {
-    border-right: 3px solid #000;
-}
-
-.edge-diagram-mini.edge-c {
-    border-top: 3px solid #000;
-}
-
-.edge-diagram-mini.edge-d {
-    border-left: 3px solid #000;
-}
-
-.edge-diagram-mini::before {
-    content: 'A';
+.edge-diagram-mini.edge-a { border-bottom: 4px solid #d00000; }
+.edge-diagram-mini.edge-b { border-right: 4px solid #d00000; }
+.edge-diagram-mini.edge-c { border-top: 4px solid #d00000; }
+.edge-diagram-mini.edge-d { border-left: 4px solid #d00000; }
+.edge-diagram-mini::before, .edge-diagram-mini::after, .label-b, .label-d {
     position: absolute;
-    bottom: -10px;
-    left: 50%;
-    transform: translateX(-50%);
-    font-size: 7px;
-    color: #999;
+    font-size: 11px;
+    font-weight: 700;
+    color: #666;
+    line-height: 1;
 }
+.edge-diagram-mini::before { content: 'A'; bottom: -14px; left: 50%; transform: translateX(-50%); }
+.edge-diagram-mini::after  { content: 'C'; top: -14px; left: 50%; transform: translateX(-50%); }
 
-.edge-diagram-mini::after {
-    content: 'C';
-    position: absolute;
-    top: -10px;
-    left: 50%;
-    transform: translateX(-50%);
-    font-size: 7px;
-    color: #999;
-}
 
-.label-b, .label-d {
-    position: absolute;
-    font-size: 7px;
-    color: #999;
-}
 
 .label-b {
-    right: -10px;
+    right: -14px;
     top: 50%;
     transform: translateY(-50%);
 }
 
 .label-d {
-    left: -10px;
+    left: -14px;
     top: 50%;
     transform: translateY(-50%);
 }
@@ -3273,8 +3248,10 @@ function normalizeDatabase() {
             let w = 60, h = 40;
             if (L > 0 && W > 0) {
                 const r = Math.max(0.35, Math.min(2.86, L / W));
-                if (r >= 1) { w = 64; h = Math.max(22, Math.round(64 / r)); }
-                else { h = 64; w = Math.max(22, Math.round(64 * r)); }
+                // vejde se do rámečku 76 × 58 px se zachováním poměru stran
+                w = Math.min(76, 58 * r); h = w / r;
+                if (w < 24) { w = 24; h = w / r; }
+                w = Math.round(w); h = Math.round(h);
             }
             diagram.style.width = w + 'px';
             diagram.style.height = h + 'px';
