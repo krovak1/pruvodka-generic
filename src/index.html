@@ -649,6 +649,10 @@ tbody tr:nth-child(even) td{background:transparent;}
 
 .tabs{flex-wrap:nowrap;overflow-x:auto;}
 .tabs .tab{padding-left:14px;padding-right:14px;white-space:nowrap;flex:0 0 auto;}
+.subnav{display:flex;gap:6px;margin:0 0 14px;padding:4px;border-radius:12px;background:var(--soft,#eee);border:1px solid var(--border,#ddd);width:fit-content;}
+.subnav button{border:none;background:transparent;color:var(--muted,#666);padding:8px 16px;border-radius:9px;font-size:14px;font-weight:600;cursor:pointer;}
+.subnav button.on{background:var(--accent,#4a90e2);color:#fff;}
+@media print{.subnav{display:none;}}
 .topbar{margin-right:190px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px;padding:8px 12px;border-radius:12px;background:var(--soft,#f0f0f0);border:1px solid var(--border,#ddd);}
 .topbar button{border:none;border-radius:8px;padding:8px 14px;color:#fff;font-size:14px;font-weight:600;cursor:pointer;}
 .topbar .tb-new{background:var(--bad,#c0392b);} .topbar .tb-save{background:var(--ok,#28a745);} .topbar .tb-arch{background:var(--accent2,#4a90e2);}
@@ -676,9 +680,7 @@ tbody tr:nth-child(even) td{background:transparent;}
             <button class="tab" onclick="switchTab(1)">🎨 LDTD s ABS</button>
             <button class="tab" onclick="switchTab(2)">🪵 Pracovní Desky & Parapety</button>
             <button class="tab" onclick="switchTab(3)">📋 Celé Kusy</button>
-            <button class="tab" onclick="switchTab(4)">💾 Zdroje Dat (Editovatelné)</button>
             <button class="tab" onclick="switchTab(5)">⚙️ Nastavení</button>
-            <button class="tab" onclick="switchTab(6); renderArchive()">🗄️ Archiv</button>
         </div>
 
         <!-- OSB, DTD, HDF -->
@@ -2237,6 +2239,11 @@ tbody tr:nth-child(even) td{background:transparent;}
 
         <!-- EDITOVATELNÁ Sekce Dat -->
         <div class="sheet" id="sheet4">
+            <div class="subnav">
+                <button data-sub="5" onclick="switchTab(5)">⚙️ Nastavení aplikace</button>
+                <button data-sub="4" onclick="switchTab(4)">💾 Databáze</button>
+                <button data-sub="6" onclick="switchTab(6); renderArchive()">🗄️ Archiv</button>
+            </div>
             <div class="form-header">
                 <h1>💾 Zdroje Dat - EDITOVATELNÉ</h1>
                 <h2>Databáze materiálů, hran a produktů</h2>
@@ -2323,6 +2330,11 @@ tbody tr:nth-child(even) td{background:transparent;}
 
     <!-- ZÁLOŽKA 5: Nastavení -->
     <div class="sheet" id="sheet5">
+            <div class="subnav">
+                <button data-sub="5" onclick="switchTab(5)">⚙️ Nastavení aplikace</button>
+                <button data-sub="4" onclick="switchTab(4)">💾 Databáze</button>
+                <button data-sub="6" onclick="switchTab(6); renderArchive()">🗄️ Archiv</button>
+            </div>
         <div style="max-width:600px;margin:30px auto;padding:0 20px;">
             <h2 style="color:var(--primary-color);margin-bottom:4px;">⚙️ Nastavení aplikace</h2>
             <p style="color:#666;margin-bottom:24px;font-size:0.9em;">Nastavení se ukládá do <code>config.json</code> vedle spustitelného souboru. Po uložení se aplikace automaticky aktualizuje.</p>
@@ -2387,9 +2399,15 @@ tbody tr:nth-child(even) td{background:transparent;}
                 <strong>💡 Tip:</strong> Soubor <code>config.json</code> lze také upravit ručně v textovém editoru. Nachází se ve stejné složce jako spustitelný soubor (.exe / AppImage).
             </div>
         </div>
+    </div>
 
-        <!-- ARCHIV průvodek -->
-        <div class="sheet" id="sheet6">
+    <!-- ARCHIV průvodek -->
+    <div class="sheet" id="sheet6">
+            <div class="subnav">
+                <button data-sub="5" onclick="switchTab(5)">⚙️ Nastavení aplikace</button>
+                <button data-sub="4" onclick="switchTab(4)">💾 Databáze</button>
+                <button data-sub="6" onclick="switchTab(6); renderArchive()">🗄️ Archiv</button>
+            </div>
             <div class="form-header">
                 <h1>🗄️ Archiv průvodek</h1>
                 <h2>Uložené průvodky (soubor archive.json vedle database.json)</h2>
@@ -2398,7 +2416,6 @@ tbody tr:nth-child(even) td{background:transparent;}
             <div id="archList"></div>
             <p id="archInfo" style="color:var(--muted,#777);font-size:12px;margin-top:14px"></p>
         </div>
-    </div>
 
     <script>
 // Pomocné funkce pro PDF — barva a logo z config.json
@@ -3313,12 +3330,17 @@ function normalizeDatabase() {
         }
 
         function switchTab(index) {
+            // záložky 0–3 jsou samostatné, vše od 4 (Zdroje dat, Archiv, Nastavení) je pod jednou volbou „Správa“
+            const tabIdx = index >= 4 ? 4 : index;
             document.querySelectorAll('.tab').forEach((tab, i) => {
-                tab.classList.toggle('active', i === index);
+                tab.classList.toggle('active', i === tabIdx);
             });
 
             document.querySelectorAll('.sheet').forEach((sheet, i) => {
                 sheet.classList.toggle('active', i === index);
+            });
+            document.querySelectorAll('.subnav button').forEach(b => {
+                b.classList.toggle('on', parseInt(b.dataset.sub) === index);
             });
         }
 
