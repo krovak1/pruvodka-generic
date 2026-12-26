@@ -11,6 +11,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Otevře dialog pro výběr jiného JSON souboru
   openDatabaseDialog: () => ipcRenderer.invoke('db:open-dialog'),
 
+  // Archiv průvodek (archive.json vedle database.json)
+  loadArchive: () => ipcRenderer.invoke('archive:load'),
+  saveArchive: (jsonString) => ipcRenderer.invoke('archive:save', jsonString),
+
   // Vrátí aktuální cestu k DB souboru
   getDbPath: () => ipcRenderer.invoke('db:get-path'),
 

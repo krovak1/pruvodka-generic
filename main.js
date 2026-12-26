@@ -220,6 +220,28 @@ app.whenReady().then(() => {
     }
   });
 
+  // IPC: Archiv průvodek – samostatný soubor archive.json vedle database.json
+  // (database.json zůstává beze změny a kompatibilní)
+  const getArchivePath = () => path.join(path.dirname(getDbPath()), 'archive.json');
+  ipcMain.handle('archive:load', async () => {
+    const p = getArchivePath();
+    try {
+      if (!fs.existsSync(p)) return { success: true, data: { version: 1, items: [] }, path: p };
+      return { success: true, data: JSON.parse(fs.readFileSync(p, 'utf-8')), path: p };
+    } catch (err) { return { success: false, error: err.message, path: p }; }
+  });
+  ipcMain.handle('archive:save', async (_event, jsonString) => {
+    const p = getArchivePath();
+    try {
+      const dir = path.dirname(p);
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      const tmp = p + '.tmp';
+      fs.writeFileSync(tmp, jsonString, 'utf-8');
+      fs.renameSync(tmp, p);
+      return { success: true, path: p };
+    } catch (err) { return { success: false, error: err.message }; }
+  });
+
   // IPC: Vrátí aktuální cestu k DB
   ipcMain.handle('db:get-path', () => getDbPath());
 

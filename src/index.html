@@ -427,7 +427,7 @@
                 padding: 0;
             }
 
-            .tabs, .buttons {
+            .tabs, .buttons, .topbar, #themeSel {
                 display: none;
             }
 
@@ -646,6 +646,17 @@ tbody tr:nth-child(even) td{background:transparent;}
 .extras-box input[type=text]{width:100%;padding:7px 9px;} .extras-box input[type=number]{width:72px;padding:7px 6px;text-align:center;}
 .extras-box .ex-code{color:var(--muted);font-size:12px;white-space:nowrap;}
 
+
+.topbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px;padding:8px 12px;border-radius:12px;background:var(--soft,#f0f0f0);border:1px solid var(--border,#ddd);}
+.topbar button{border:none;border-radius:8px;padding:8px 14px;color:#fff;font-size:14px;font-weight:600;cursor:pointer;}
+.topbar .tb-new{background:var(--bad,#c0392b);} .topbar .tb-save{background:var(--ok,#28a745);} .topbar .tb-arch{background:var(--accent2,#4a90e2);}
+.topbar button:hover{filter:brightness(1.1);}
+.topbar .tb-cust{flex:1;min-width:200px;display:flex;gap:6px;align-items:center;color:var(--text,#222);font-size:14px;}
+.topbar .tb-cust input{flex:1;padding:7px 10px;border:1px solid var(--border,#ccc);border-radius:8px;background:var(--card,#fff);color:var(--text,#222);}
+.topbar .tb-state{font-size:12px;color:var(--muted,#777);}
+.arch-item{display:flex;gap:10px;align-items:center;padding:10px 12px;margin:6px 0;border-radius:10px;background:var(--soft,#f6f6f6);border:1px solid var(--border,#ddd);}
+.arch-item .ai-main{flex:1;min-width:0;} .arch-item .ai-t{font-weight:700;color:var(--text,#222);} .arch-item .ai-s{font-size:12px;color:var(--muted,#777);}
+.arch-item button{border:none;border-radius:8px;padding:6px 12px;color:#fff;cursor:pointer;}
     </style>
 </head>
 <body>
@@ -653,6 +664,13 @@ tbody tr:nth-child(even) td{background:transparent;}
   <span class="page-logo-text" id="app-company-name">Průvodka zboží</span>
     <select id="themeSel" title="Vzhled" onchange="setTheme(this.value)"><option value="system">🎨 Podle systému</option><option value="dark">Tmavý</option><option value="light">Světlý</option><option value="mussel">Mušle</option><option value="amber">Jantar</option><option value="neon">Neon</option><option value="retro">Retro</option><option value="hornbach">HORNBACH</option></select>
     <div class="container">
+        <div class="topbar">
+            <button class="tb-new" onclick="newSlip()" title="Vymaže všechny listy a začne s novým zákazníkem">🆕 Nová průvodka</button>
+            <button class="tb-save" onclick="saveSlip()" title="Uloží aktuální průvodku do archivu">💾 Uložit průvodku</button>
+            <button class="tb-arch" onclick="switchTab(6); renderArchive()">🗄️ Archiv</button>
+            <label class="tb-cust">👤 Zákazník / č. průvodky: <input type="text" id="slipCustomer" placeholder="např. Novák – 12345" oninput="markDirty()"></label>
+            <span class="tb-state" id="slipState"></span>
+        </div>
         <div class="tabs">
             <button class="tab active" onclick="switchTab(0)">📦 OSB, DTD, HDF</button>
             <button class="tab" onclick="switchTab(1)">🎨 LDTD s ABS</button>
@@ -660,6 +678,7 @@ tbody tr:nth-child(even) td{background:transparent;}
             <button class="tab" onclick="switchTab(3)">📋 Celé Kusy</button>
             <button class="tab" onclick="switchTab(4)">💾 Zdroje Dat (Editovatelné)</button>
             <button class="tab" onclick="switchTab(5)">⚙️ Nastavení</button>
+            <button class="tab" onclick="switchTab(6); renderArchive()">🗄️ Archiv</button>
         </div>
 
         <!-- OSB, DTD, HDF -->
@@ -2363,6 +2382,17 @@ tbody tr:nth-child(even) td{background:transparent;}
                 <strong>💡 Tip:</strong> Soubor <code>config.json</code> lze také upravit ručně v textovém editoru. Nachází se ve stejné složce jako spustitelný soubor (.exe / AppImage).
             </div>
         </div>
+
+        <!-- ARCHIV průvodek -->
+        <div class="sheet" id="sheet6">
+            <div class="form-header">
+                <h1>🗄️ Archiv průvodek</h1>
+                <h2>Uložené průvodky (soubor archive.json vedle database.json)</h2>
+            </div>
+            <div style="margin:10px 0"><input type="text" id="archSearch" placeholder="🔍 Hledat podle zákazníka…" oninput="renderArchive()" style="width:100%;max-width:420px;padding:8px 12px;border-radius:8px"></div>
+            <div id="archList"></div>
+            <p id="archInfo" style="color:var(--muted,#777);font-size:12px;margin-top:14px"></p>
+        </div>
     </div>
 
     <script>
@@ -3641,6 +3671,199 @@ function calculateRowLDTD(sheetId, rowIndex) {
         }
 
 
+
+        // ===== Nová průvodka / uložení / archiv =====
+        const INITIAL_ROWS = {};
+        let currentSlipId = null;     // ID položky v archivu, pokud byla průvodka otevřena/uložena
+        let lastSavedJson = '';
+        function slipRows(sel) { const tb = document.getElementById(sel); return tb ? Array.from(tb.children) : []; }
+        function rowVals(tr) {
+            return Array.from(tr.querySelectorAll('input, textarea')).map(i => i.type === 'checkbox' ? (i.checked ? 1 : 0) : i.value);
+        }
+        function collectSlip() {
+            const st = { v: 1, customer: (document.getElementById('slipCustomer') || {}).value || '', sheets: {}, extras: {}, toggles: {} };
+            [0, 1].forEach(i => { st.sheets[i] = slipRows(`dataRows${i}`).map(rowVals); });
+            [2, 3].forEach(i => { st.sheets[i] = slipRows(`productRows${i}`).map(rowVals); });
+            [0, 1, 2, 3].forEach(i => {
+                st.extras[i] = Array.from(document.querySelectorAll(`#extraRows${i} tr`)).map(tr => ({
+                    name: tr.querySelector('input[type="text"]').value, qty: tr.querySelector('input[type="number"]').value }));
+            });
+            document.querySelectorAll('input[type="checkbox"][id^="toggle"]').forEach(c => { st.toggles[c.id] = c.checked; });
+            return st;
+        }
+        function slipHasContent(st) {
+            if (st.customer.trim()) return true;
+            if (Object.values(st.extras).some(a => a.length)) return true;
+            return Object.values(st.sheets).some(rows => rows.some(r => r.some(v => v !== '' && v !== 0)));
+        }
+        function slipSummary() {
+            const g = id => (document.getElementById(id) || {}).textContent || '0';
+            const n2 = slipRows('productRows2').filter(tr => Array.from(tr.querySelectorAll('input')).some(i => i.value)).length;
+            const n3 = slipRows('productRows3').filter(tr => Array.from(tr.querySelectorAll('input')).some(i => i.value)).length;
+            const parts = [];
+            if (parseFloat(g('totalKs0'))) parts.push(`OSB/DTD ${g('totalKs0')} ks`);
+            if (parseFloat(g('totalKs1'))) parts.push(`LDTD ${g('totalKs1')} ks · ${g('totalM21')} m²`);
+            if (n2) parts.push(`desky/parapety ${n2} pol.`);
+            if (n3) parts.push(`celé kusy ${n3} pol.`);
+            return parts.join(' | ') || 'prázdná';
+        }
+        function applySlip(st) {
+            if (!st) return;
+            document.getElementById('slipCustomer').value = st.customer || '';
+            [0, 1].forEach(i => {
+                const saved = st.sheets[i] || [];
+                const tb = document.getElementById(`dataRows${i}`);
+                while (tb.children.length > Math.max(saved.length, INITIAL_ROWS[i])) tb.lastElementChild.remove();
+                while (tb.children.length < saved.length) addRow(i);
+                Array.from(tb.children).forEach((tr, k) => {
+                    const vals = saved[k] || [];
+                    tr.querySelectorAll('input, textarea').forEach((el, n) => {
+                        const v = vals[n];
+                        if (el.type === 'checkbox') el.checked = !!v; else el.value = (v === undefined ? '' : v);
+                        if (el.type !== 'checkbox' && el.classList.contains('autocomplete-input')) el.dataset.manual = '1';
+                    });
+                });
+                Array.from(tb.children).forEach(tr => {
+                    const mat = tr.querySelector('input[type="text"][id^="mat"]');
+                    if (!mat) return;
+                    const idx = parseInt(mat.id.split('_')[1]);
+                    if (i === 0) calculateRow(0, idx); else calculateRowLDTD(1, idx);
+                });
+            });
+            [2, 3].forEach(i => {
+                const saved = st.sheets[i] || [];
+                slipRows(`productRows${i}`).forEach((tr, k) => {
+                    const vals = saved[k] || [];
+                    tr.querySelectorAll('input, textarea').forEach((el, n) => {
+                        const v = vals[n]; if (el.type === 'checkbox') el.checked = !!v; else el.value = (v === undefined ? '' : v);
+                    });
+                });
+            });
+            [0, 1, 2, 3].forEach(i => {
+                const tb = document.getElementById(`extraRows${i}`); if (!tb) return;
+                tb.innerHTML = '';
+                (st.extras && st.extras[i] || []).forEach(e => addExtraRow(i, e.name, parseInt(e.qty) || 1));
+            });
+            Object.entries(st.toggles || {}).forEach(([id, v]) => { const c = document.getElementById(id); if (c) c.checked = !!v; });
+            updateTotals(0); updateTotalsLDTD(1); updateCashierProducts(2); updateCashierWhole(3);
+            lastSavedJson = JSON.stringify(collectSlip());
+            markDirty();
+        }
+        function markDirty() {
+            const el = document.getElementById('slipState'); if (!el) return;
+            const dirty = JSON.stringify(collectSlip()) !== lastSavedJson;
+            el.textContent = currentSlipId ? (dirty ? '● změněno (z archivu)' : '✓ uloženo v archivu') : (dirty ? '● neuloženo' : '');
+        }
+        document.addEventListener('input', () => { clearTimeout(window.__dirtyT); window.__dirtyT = setTimeout(markDirty, 300); });
+        document.addEventListener('change', () => { clearTimeout(window.__dirtyT); window.__dirtyT = setTimeout(markDirty, 300); });
+
+        function resetSlip() {
+            [0, 1].forEach(i => {
+                const tb = document.getElementById(`dataRows${i}`);
+                while (tb.children.length > INITIAL_ROWS[i]) tb.lastElementChild.remove();
+                Array.from(tb.children).forEach(tr => {
+                    tr.querySelectorAll('input').forEach(inp => {
+                        if (inp.type === 'checkbox') inp.checked = false; else inp.value = '';
+                        delete inp.dataset.autoFilled; delete inp.dataset.manual; inp.style.background = '';
+                    });
+                    tr.querySelectorAll('.edge-diagram-mini').forEach(d => { d.className = 'edge-diagram-mini'; d.style.width = ''; d.style.height = ''; });
+                });
+            });
+            [2, 3].forEach(i => slipRows(`productRows${i}`).forEach(tr => tr.querySelectorAll('input, textarea').forEach(inp => { inp.value = ''; })));
+            [0, 1, 2, 3].forEach(i => { const tb = document.getElementById(`extraRows${i}`); if (tb) tb.innerHTML = ''; });
+            document.querySelectorAll('input[type="checkbox"][id^="toggle"]').forEach(c => { c.checked = false; });
+            document.getElementById('slipCustomer').value = '';
+            updateTotals(0); updateTotalsLDTD(1); updateCashierProducts(2); updateCashierWhole(3);
+            currentSlipId = null; lastSavedJson = JSON.stringify(collectSlip());
+            markDirty(); switchTab(0);
+        }
+        async function newSlip() {
+            const st = collectSlip();
+            if (slipHasContent(st) && JSON.stringify(st) !== lastSavedJson) {
+                if (confirm('Průvodka není uložená.\n\nOK = uložit do archivu a začít novou\nZrušit = další možnosti')) {
+                    const ok = await saveSlip(true); if (!ok) return;
+                } else if (!confirm('Opravdu SMAZAT průvodku bez uložení a začít novou?')) {
+                    return;
+                }
+            } else if (slipHasContent(st) && !confirm('Vymazat všechny listy a začít novou průvodku?')) {
+                return;
+            }
+            resetSlip();
+        }
+
+        // --- úložiště archivu: archive.json vedle database.json (Electron) / localStorage (prohlížeč) ---
+        async function loadArchive() {
+            try {
+                if (window.electronAPI && window.electronAPI.loadArchive) {
+                    const r = await window.electronAPI.loadArchive();
+                    if (r && r.success && r.data && Array.isArray(r.data.items)) { window.__archPath = r.path; return r.data.items; }
+                    window.__archPath = r && r.path; return [];
+                }
+                return JSON.parse(localStorage.getItem('pruvodka_archive') || '{"items":[]}').items || [];
+            } catch (e) { console.error(e); return []; }
+        }
+        async function storeArchive(items) {
+            const json = JSON.stringify({ version: 1, items }, null, 2);
+            if (window.electronAPI && window.electronAPI.saveArchive) {
+                const r = await window.electronAPI.saveArchive(json);
+                if (!r.success) { alert('Chyba při ukládání archivu: ' + r.error); return false; }
+                window.__archPath = r.path; return true;
+            }
+            try { localStorage.setItem('pruvodka_archive', json); return true; } catch (e) { alert('Nelze uložit archiv: ' + e.message); return false; }
+        }
+        async function saveSlip(silent) {
+            const st = collectSlip();
+            if (!slipHasContent(st)) { alert('Průvodka je prázdná – není co uložit.'); return false; }
+            const items = await loadArchive();
+            const now = new Date().toISOString();
+            let title = st.customer.trim();
+            if (!title) { title = prompt('Název / zákazník pro archiv:', '') || ''; title = title.trim(); if (!title) title = 'Bez názvu'; document.getElementById('slipCustomer').value = title === 'Bez názvu' ? '' : title; st.customer = title === 'Bez názvu' ? '' : title; }
+            const entry = { id: currentSlipId || ('s' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)), savedAt: now, title, summary: slipSummary(), data: st };
+            const idx = items.findIndex(x => x.id === entry.id);
+            if (idx >= 0) { entry.createdAt = items[idx].createdAt || items[idx].savedAt; items[idx] = entry; } else { entry.createdAt = now; items.unshift(entry); }
+            if (!(await storeArchive(items))) return false;
+            currentSlipId = entry.id; lastSavedJson = JSON.stringify(collectSlip()); markDirty();
+            if (!silent) alert('✅ Průvodka uložena do archivu.');
+            return true;
+        }
+        function fmtDt(iso) { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString('cs-CZ'); }
+        async function renderArchive() {
+            const list = document.getElementById('archList'); if (!list) return;
+            const q = ((document.getElementById('archSearch') || {}).value || '').toLowerCase();
+            const items = (await loadArchive()).filter(x => !q || (x.title || '').toLowerCase().includes(q) || (x.summary || '').toLowerCase().includes(q));
+            list.innerHTML = items.length ? '' : '<p style="color:var(--muted,#777)">Archiv je prázdný.</p>';
+            items.forEach(it => {
+                const d = document.createElement('div'); d.className = 'arch-item';
+                d.innerHTML = `<div class="ai-main"><div class="ai-t"></div><div class="ai-s"></div></div>
+                    <button style="background:var(--accent2,#4a90e2)" onclick="openArchived('${it.id}')">📂 Otevřít</button>
+                    <button style="background:var(--bad,#c0392b)" onclick="deleteArchived('${it.id}')">🗑️</button>`;
+                d.querySelector('.ai-t').textContent = it.title || 'Bez názvu';
+                d.querySelector('.ai-s').textContent = `${fmtDt(it.savedAt)} · ${it.summary || ''}`;
+                list.appendChild(d);
+            });
+            const info = document.getElementById('archInfo');
+            if (info) info.textContent = window.__archPath ? 'Soubor archivu: ' + window.__archPath : '';
+        }
+        async function openArchived(id) {
+            const st = collectSlip();
+            if (slipHasContent(st) && JSON.stringify(st) !== lastSavedJson && !confirm('Aktuální průvodka není uložená a bude nahrazena. Pokračovat?')) return;
+            const it = (await loadArchive()).find(x => x.id === id); if (!it) return;
+            applySlip(it.data); currentSlipId = it.id; lastSavedJson = JSON.stringify(collectSlip()); markDirty(); switchTab(0);
+        }
+        async function deleteArchived(id) {
+            if (!confirm('Smazat tuto průvodku z archivu?')) return;
+            const items = (await loadArchive()).filter(x => x.id !== id);
+            await storeArchive(items); if (currentSlipId === id) { currentSlipId = null; markDirty(); }
+            renderArchive();
+        }
+        window.addEventListener('load', () => {
+            INITIAL_ROWS[0] = slipRows('dataRows0').length; INITIAL_ROWS[1] = slipRows('dataRows1').length;
+            lastSavedJson = JSON.stringify(collectSlip());
+            // logo je přilepené vpravo nahoře – lišta se mu vyhne
+            setTimeout(() => { const lg = document.querySelector('.page-logo'); const tb = document.querySelector('.topbar');
+                if (lg && tb && lg.offsetWidth && getComputedStyle(lg).display !== 'none') tb.style.marginRight = (lg.offsetWidth + 24) + 'px'; }, 600);
+        });
+
         // ===== Motivy =====
         function setTheme(v) {
             try { localStorage.setItem('theme', v); } catch (e) {}
@@ -3998,6 +4221,12 @@ function pdfHeader(doc, title, t) {
     doc.setTextColor(70, 70, 70);
     pdfText(doc, `Datum: ${t.dateStr}`, PDF_X0 + 2, 50);
     pdfText(doc, `Čas: ${t.timeStr}`, PDF_X0 + 2, 57);
+    const cust = ((document.getElementById('slipCustomer') || {}).value || '').trim();
+    if (cust) {
+        doc.setFont(PDF_FONT, 'bold'); doc.setTextColor(40, 40, 40);
+        pdfText(doc, `Zákazník: ${cust}`, PDF_X1 - 2, 50, { align: 'right' });
+        doc.setFont(PDF_FONT, 'normal');
+    }
     return 65;
 }
 
