@@ -451,7 +451,8 @@
 .edge-diagram-mini {
     width: 64px;
     height: 44px;
-    background: #f2f2f2;
+    /* léta: vždy po délce (první rozměr) = vodorovně */
+    background: #f2f2f2 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 40' preserveAspectRatio='none'%3E%3Cg fill='none' stroke='%23b08d57' stroke-width='1' vector-effect='non-scaling-stroke'%3E%3Cpath d='M5 11C18 8 30 14 42 11S52 10 55 11'/%3E%3Cpath d='M5 20C16 23 28 17 40 20S51 21 55 20'/%3E%3Cpath d='M5 29C18 26 30 32 42 29S52 28 55 29'/%3E%3C/g%3E%3C/svg%3E") center / 100% 100% no-repeat;
     border: 1px solid #bbb;
     box-sizing: border-box;
     position: relative;
@@ -4507,6 +4508,10 @@ function pdfEdgeDiagram(doc, cx, y, rh, e, L, W) {
     doc.setDrawColor(150, 150, 150);
     doc.setLineWidth(0.3);
     doc.rect(x, yy, w, h, 'FD');
+    // léta po délce (vodorovně)
+    doc.setDrawColor(176, 141, 87);
+    doc.setLineWidth(0.25);
+    [0.28, 0.5, 0.72].forEach(k => doc.line(x + 1.2, yy + h * k, x + w - 1.2, yy + h * k));
     doc.setDrawColor(220, 0, 0);
     doc.setLineWidth(1.4);
     if (e.A) doc.line(x, yy + h, x + w, yy + h);
