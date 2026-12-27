@@ -2373,6 +2373,13 @@ tbody tr:nth-child(even) td{background:transparent;}
                     <p style="color:#888;font-size:0.82em;margin:4px 0 0;">Relativní cesta od EXE, nebo absolutní. Prázdné = zobrazí se název firmy.</p>
                 </div>
 
+                <div style="border-top:1px solid #8884;padding-top:18px;margin-top:18px;">
+                    <label style="display:flex;align-items:center;gap:10px;font-weight:600;cursor:pointer;">
+                        <input type="checkbox" id="maxSizeChk" style="width:18px;height:18px;" onchange="setMaxSize(this.checked)">
+                        📐 Hlídat maximální rozměr desky
+                    </label>
+                    <p style="opacity:.7;font-size:0.82em;margin:6px 0 0;">LDTD a DTD 2650×1032, OSB a překližka 2500×1250, sololit a akulit 2750×1220 mm. HDF v dekoru dřeva má léta po 1420 mm: rozměr A max. 1420, B max. 2070.</p>
+                </div>
                 <div id="dbdir-section" style="display:none;border-top:1px solid #8884;padding-top:18px;margin-top:18px;">
                     <label style="display:block;font-weight:600;margin-bottom:6px;">🗄️ Umístění databáze</label>
                     <div id="dbdir-path" style="font-family:monospace;word-break:break-all;margin-bottom:8px;"></div>
@@ -4785,12 +4792,23 @@ function addLogoToPdf(doc) {
         }
 
         // ===== MAXIMÁLNÍ ROZMĚRY DESEK (mm) – pojistka proti překlepům =====
+        let maxSizeOn = true;
+        try { maxSizeOn = localStorage.getItem('maxSize') !== '0'; } catch (e) {}
+        document.getElementById('maxSizeChk').checked = maxSizeOn;
+        function setMaxSize(on) {
+            maxSizeOn = on;
+            try { localStorage.setItem('maxSize', on ? '1' : '0'); } catch (e) {}
+            oversizeRows(0); oversizeRows(1);
+        }
         function maxBoard(name, sheetId) {
+            if (!maxSizeOn) return null;
             const n = normKey(name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-            if (!n || n.includes('PRACOVNI DESKA') || n.includes('AKULIT')) return null;
+            if (!n || n.includes('PRACOVNI DESKA') ) return null;
             if (/OSB|PREKLIZK/.test(n)) return [2500, 1250];
-            if (/HDF/.test(n) || (n.includes('SOLOLIT') && n.includes('DEKOR'))) return [2070, 1420];
-            if (n.includes('SOLOLIT')) return [2750, 1220];
+            // HDF v dekoru: léta jdou po 1420 mm, díl s dekorem dřeva se nesmí otočit (A = po létech)
+            if (/HDF/.test(n) || (n.includes('SOLOLIT') && n.includes('DEKOR')))
+                return /BILA|SEDA|CERNA/.test(n) ? [2070, 1420] : [1420, 2070, true];
+            if (/SOLOLIT|AKULIT/.test(n)) return [2750, 1220];
             if (sheetId === 1 || /DREVOTRISK|DTD/.test(n)) return [2650, 1032];
             return null;
         }
@@ -4803,13 +4821,13 @@ function addLogoToPdf(doc) {
                 const nums = row.querySelectorAll('input[type="number"]');
                 const a = parseFloat(nums[1]?.value) || 0, b = parseFloat(nums[2]?.value) || 0;
                 const max = maxBoard(mat?.value, sheetId);
-                const over = !!max && (Math.max(a, b) > max[0] || Math.min(a, b) > max[1]);   // díl lze i otočit
+                const over = !!max && (max[2] ? (a > max[0] || b > max[1]) : (Math.max(a, b) > max[0] || Math.min(a, b) > max[1]));   // díl lze i otočit
                 [nums[1], nums[2]].forEach(n => {
                     if (!n) return;
                     n.classList.toggle('too-big', over);
-                    n.title = over ? `Větší než deska ${max[0]} × ${max[1]} mm` : '';
+                    n.title = over ? `Větší než deska ${max[0]} × ${max[1]} mm${max[2] ? ' (A po létech, nelze otočit)' : ''}` : '';
                 });
-                if (over) bad.push(`řádek ${i + 1}: ${a} × ${b} mm (${mat.value}: deska ${max[0]} × ${max[1]} mm)`);
+                if (over) bad.push(`řádek ${i + 1}: ${a} × ${b} mm (${mat.value}: deska ${max[0]} × ${max[1]} mm${max[2] ? ', A po létech' : ''})`);
             });
             return bad;
         }
