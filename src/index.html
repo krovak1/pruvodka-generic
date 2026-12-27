@@ -598,6 +598,7 @@
             font-weight: 500;
         }
 
+input.too-big{border:2px solid #d32f2f !important;background:#ffe3e3 !important;color:#b00000 !important;}
 </style>
     <style id="theme-css">
 /* ===== Motivy (jako AudioForge) ===== */
@@ -4534,6 +4535,7 @@ function pdfEdgeDiagram(doc, cx, y, rh, e, L, W) {
 
 // ---------- OSB / DTD (sheetId 0) a LDTD s ABS (sheetId 1) ----------
 function generatePDF(sheetId) {
+    if (!sizesOk(sheetId)) return;
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF();
     pdfRegisterFonts(doc);
@@ -4781,6 +4783,42 @@ function addLogoToPdf(doc) {
                 else if (sheetId === 3) updateCashierWhole(sheetId);
             }
         }
+
+        // ===== MAXIMÁLNÍ ROZMĚRY DESEK (mm) – pojistka proti překlepům =====
+        function maxBoard(name, sheetId) {
+            const n = normKey(name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+            if (!n || n.includes('PRACOVNI DESKA') || n.includes('AKULIT')) return null;
+            if (/OSB|PREKLIZK/.test(n)) return [2500, 1250];
+            if (/HDF/.test(n) || (n.includes('SOLOLIT') && n.includes('DEKOR'))) return [2070, 1420];
+            if (n.includes('SOLOLIT')) return [2750, 1220];
+            if (sheetId === 1 || /DREVOTRISK|DTD/.test(n)) return [2650, 1032];
+            return null;
+        }
+        function oversizeRows(sheetId) {
+            const tbody = document.getElementById(`dataRows${sheetId}`);
+            if (!tbody) return [];
+            const bad = [];
+            Array.from(tbody.children).forEach((row, i) => {
+                const mat = row.querySelector('input[type="text"][id^="mat"]');
+                const nums = row.querySelectorAll('input[type="number"]');
+                const a = parseFloat(nums[1]?.value) || 0, b = parseFloat(nums[2]?.value) || 0;
+                const max = maxBoard(mat?.value, sheetId);
+                const over = !!max && (Math.max(a, b) > max[0] || Math.min(a, b) > max[1]);   // díl lze i otočit
+                [nums[1], nums[2]].forEach(n => {
+                    if (!n) return;
+                    n.classList.toggle('too-big', over);
+                    n.title = over ? `Větší než deska ${max[0]} × ${max[1]} mm` : '';
+                });
+                if (over) bad.push(`řádek ${i + 1}: ${a} × ${b} mm (${mat.value}: deska ${max[0]} × ${max[1]} mm)`);
+            });
+            return bad;
+        }
+        function sizesOk(sheetId) {
+            const bad = oversizeRows(sheetId);
+            if (bad.length) alert('⚠️ Rozměr je větší než deska, průvodku nelze vytisknout:\n\n' + bad.join('\n'));
+            return !bad.length;
+        }
+        setInterval(() => { oversizeRows(0); oversizeRows(1); }, 400);
 
         // ===== UMÍSTĚNÍ DATABÁZE =====
         async function showDbDir() {
