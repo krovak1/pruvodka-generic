@@ -2378,7 +2378,7 @@ tbody tr:nth-child(even) td{background:transparent;}
                         <input type="checkbox" id="maxSizeChk" style="width:18px;height:18px;" onchange="setMaxSize(this.checked)">
                         📐 Hlídat maximální rozměr desky
                     </label>
-                    <p style="opacity:.7;font-size:0.82em;margin:6px 0 0;">LDTD a DTD 2650×1032, OSB a překližka 2500×1250, sololit a akulit 2750×1220 mm. HDF v dekoru dřeva má léta po 1420 mm: rozměr A max. 1420, B max. 2070.</p>
+                    <p style="opacity:.7;font-size:0.82em;margin:6px 0 0;">LDTD a DTD 2650×1032, OSB a překližka 2500×1250, sololit a akulit 2750×1220 mm. HDF v dekoru dřeva má léta po 1420 mm: rozměr A max. 1420, B max. 2070. U dekorových LDTD platí A max. 2650, B max. 1032; jednobarevné a surové desky lze otočit.</p>
                 </div>
                 <div id="dbdir-section" style="display:none;border-top:1px solid #8884;padding-top:18px;margin-top:18px;">
                     <label style="display:block;font-weight:600;margin-bottom:6px;">🗄️ Umístění databáze</label>
@@ -4809,7 +4809,11 @@ function addLogoToPdf(doc) {
             if (/HDF/.test(n) || (n.includes('SOLOLIT') && n.includes('DEKOR')))
                 return /BILA|SEDA|CERNA/.test(n) ? [2070, 1420] : [1420, 2070, true];
             if (/SOLOLIT|AKULIT/.test(n)) return [2750, 1220];
-            if (sheetId === 1 || /DREVOTRISK|DTD/.test(n)) return [2650, 1032];
+            // dekorové LDTD: hlídají se léta (A max. 2650, B max. 1032); jednobarevné a surové lze otočit
+            if (sheetId === 1 || /DREVOTRISK|DTD/.test(n)) {
+                const free = /BILA|SEDA|CERNA|ANTRACIT|CASHMERE|LATTE|MUSSEL|ALL?UMINIUM|SUROV/.test(n);
+                return free || !(sheetId === 1 || /LDTD|LAMINO/.test(n)) ? [2650, 1032] : [2650, 1032, true];
+            }
             return null;
         }
         function oversizeRows(sheetId) {
