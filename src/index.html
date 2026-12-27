@@ -2552,11 +2552,15 @@ function hexToRgb(hex) {
             return sorted;
         }
 
+        // bezpečné vložení názvu s uvozovkami / apostrofy (např. 3/4") do HTML
+        function escHtml(v) { return String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+        function escArg(v) { return escHtml(String(v).replace(/\\/g, '\\\\').replace(/'/g, "\\'")); }
+
         function makeRowBtns(type, name, idx, total) {
             return `
-                <button onclick="moveRow('${type}','${name}','up')" ${idx===0?'disabled':''} style="background:none;border:1px solid #ccc;border-radius:3px;cursor:pointer;padding:2px 5px;font-size:12px;" title="Nahoru">▲</button>
-                <button onclick="moveRow('${type}','${name}','down')" ${idx===total-1?'disabled':''} style="background:none;border:1px solid #ccc;border-radius:3px;cursor:pointer;padding:2px 5px;font-size:12px;" title="Dolů">▼</button>
-                <button class="btn-delete" onclick="deleteRow('${type}','${name}')">🗑️</button>
+                <button onclick="moveRow('${type}','${escArg(name)}','up')" ${idx===0?'disabled':''} style="background:none;border:1px solid #ccc;border-radius:3px;cursor:pointer;padding:2px 5px;font-size:12px;" title="Nahoru">▲</button>
+                <button onclick="moveRow('${type}','${escArg(name)}','down')" ${idx===total-1?'disabled':''} style="background:none;border:1px solid #ccc;border-radius:3px;cursor:pointer;padding:2px 5px;font-size:12px;" title="Dolů">▼</button>
+                <button class="btn-delete" onclick="deleteRow('${type}','${escArg(name)}')">🗑️</button>
             `;
         }
 
@@ -2586,8 +2590,8 @@ function hexToRgb(hex) {
             entries.forEach(([name, code], idx) => {
                 const row = tbody.insertRow();
                 row.innerHTML = `
-                    <td><input type="text" value="${name}" onchange="updateMaterial('${name}', this.value, 'name')"></td>
-                    <td><input type="text" value="${code}" onchange="updateMaterial('${name}', this.value, 'code')"></td>
+                    <td><input type="text" value="${escHtml(name)}" onchange="updateMaterial('${escArg(name)}', this.value, 'name')"></td>
+                    <td><input type="text" value="${escHtml(code)}" onchange="updateMaterial('${escArg(name)}', this.value, 'code')"></td>
                     <td style="white-space:nowrap;">${makeRowBtns('mat', name, idx, entries.length)}</td>
                 `;
             });
@@ -2601,8 +2605,8 @@ function hexToRgb(hex) {
             entries.forEach(([name, code], idx) => {
                 const row = tbody.insertRow();
                 row.innerHTML = `
-                    <td><input type="text" value="${name}" onchange="updateEdge('${name}', this.value, 'name')"></td>
-                    <td><input type="text" value="${code}" onchange="updateEdge('${name}', this.value, 'code')"></td>
+                    <td><input type="text" value="${escHtml(name)}" onchange="updateEdge('${escArg(name)}', this.value, 'name')"></td>
+                    <td><input type="text" value="${escHtml(code)}" onchange="updateEdge('${escArg(name)}', this.value, 'code')"></td>
                     <td style="white-space:nowrap;">${makeRowBtns('edge', name, idx, entries.length)}</td>
                 `;
             });
@@ -2616,8 +2620,8 @@ function hexToRgb(hex) {
             entries.forEach(([name, code], idx) => {
                 const row = tbody.insertRow();
                 row.innerHTML = `
-                    <td><input type="text" value="${name}" onchange="updateProduct('${name}', this.value, 'name')"></td>
-                    <td><input type="text" value="${code}" onchange="updateProduct('${name}', this.value, 'code')"></td>
+                    <td><input type="text" value="${escHtml(name)}" onchange="updateProduct('${escArg(name)}', this.value, 'name')"></td>
+                    <td><input type="text" value="${escHtml(code)}" onchange="updateProduct('${escArg(name)}', this.value, 'code')"></td>
                     <td style="white-space:nowrap;">${makeRowBtns('prod', name, idx, entries.length)}</td>
                 `;
             });
@@ -4005,7 +4009,7 @@ function calculateRowLDTD(sheetId, rowIndex) {
             const tr = document.createElement('tr');
             tr.dataset.id = id;
             tr.innerHTML = `
-                <td><input type="text" list="extraProducts" placeholder="Služba / kusová položka…" value="${name}" oninput="extraChanged(${sheetId})"></td>
+                <td><input type="text" list="extraProducts" placeholder="Služba / kusová položka…" value="${escHtml(name)}" oninput="extraChanged(${sheetId})"></td>
                 <td style="width:80px"><input type="number" min="1" value="${qty}" oninput="extraChanged(${sheetId})"></td>
                 <td class="ex-code" style="width:130px"></td>
                 <td style="width:34px"><button class="btn-delete" onclick="this.closest('tr').remove();extraChanged(${sheetId})">✕</button></td>`;
